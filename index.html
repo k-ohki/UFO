@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UFOキャッチャー物理ラボ</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 遊べる教材。ゲーセンの楽しさ＋エンジニアの計器盤
+   IDEA: ゲームセンターの筐体そのもの。ガラス越しの3D、下に操作盤、横に"整備用パネル"
+   PICTURE: Rapier(WASM)で動く3Dクレーン筐体が画面の主役
+   COLOUR and TYPE: 筐体ピンク #e9407a / 床イエロー #f3d36b / 夜の紫 #1b1530。M PLUS Rounded 1c
+   LAYOUT: 上に筐体、下に①②ボタン、右(狭い画面は下)に整備パネル、最後にコード解説 */
+:root{color-scheme:light dark;--bg:light-dark(#fff4f8,#140f24);--ink:light-dark(#22162e,#f6eefc);--pink:#e9407a;--yel:#f3d36b;--panel:light-dark(#ffffff,#211a38);--line:light-dark(#f0cadb,#3a2f58);--mut:light-dark(#6f5a78,#b4a6c9)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "M PLUS Rounded 1c",system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.1;text-wrap:balance;margin:0}
+.band{padding:clamp(18px,3vw,40px) max(4vw,14px)}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-family:"JetBrains Mono",ui-monospace,monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+/* ── 本体: 3D筐体＋操作盤だけ。余計な文字や外枠は置かない ── */
+.machine{--cab:#1f6fc9;max-width:980px;margin:0 auto;padding:clamp(8px,2vw,20px) clamp(8px,2vw,20px) 20px}
+.view{position:relative;height:max(340px,min(780px,calc(100svh - 270px)));border-radius:16px;overflow:hidden;background:radial-gradient(120% 90% at 50% 0%,#fff6d8,#ffd0e1 60%,#f39abb)}
+.view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.load,.broke{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:12px;text-align:center;font-weight:800;padding:20px}
+/* シャッター: 補充中は中を見せない（実機の"準備中"） */
+.load{z-index:3;color:#2a1438;font-size:20px;background:repeating-linear-gradient(#d9dde4 0 14px,#aeb4be 14px 16px,#eef0f4 16px 22px)}
+.load[hidden]{display:none}
+.broke{background:#1b1530d9;color:#fff;font-size:20px}.broke[hidden]{display:none}
+.broke button{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--yel);color:#3a1d00;font:800 16px inherit;cursor:pointer}
+.cams{position:absolute;right:8px;bottom:8px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.cams button{min-height:36px;min-width:44px;padding:0 10px;border:0;border-radius:99px;background:#1b1530cc;color:#fff;font:800 13px inherit;cursor:pointer}
+.cams button:focus-visible{outline:3px solid var(--yel)}
+.hud{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.chip{background:#1b1530cc;color:#fff;border-radius:99px;padding:3px 11px;font-size:13px;white-space:nowrap}
+.toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) scale(.6);opacity:0;background:var(--yel);color:#3a1d00;font-weight:800;font-size:clamp(22px,4vw,34px);padding:12px 26px;border-radius:18px;box-shadow:0 10px 0 #c79a1a;transition:.35s cubic-bezier(.2,1.6,.4,1);pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+/* 操作盤: 黒いパネルにクロームのベゼル */
+.deck{margin-top:16px;border-radius:18px;padding:14px clamp(10px,3vw,22px);background:linear-gradient(#2b2242,#140f24);box-shadow:inset 0 2px 0 #ffffff22,0 0 0 3px #d9dde4,0 8px 0 color-mix(in srgb,var(--cab),#000 40%);display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+.led{background:#0a0610;border-radius:10px;padding:6px 10px;text-align:center;box-shadow:inset 0 0 0 2px #3a2f58}
+.led span{display:block;font-size:11px;color:#ff9db4}
+.led b{display:block;font:400 30px/1.1 "Dela Gothic One",monospace;color:#ff3b6b;text-shadow:0 0 10px #ff3b6b;font-variant-numeric:tabular-nums;min-width:2ch}
+.led.flash b{animation:flash .5s 2}@keyframes flash{50%{opacity:.2}}
+.btns{display:flex;justify-content:center;gap:clamp(14px,5vw,40px)}
+.btn{position:relative;width:clamp(78px,20vw,100px);aspect-ratio:1;border-radius:50%;border:0;font:800 28px/1 inherit;color:#fff;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;
+  background:radial-gradient(circle at 35% 28%,#a8e1ff,#2b8cff 55%,#0b4c92);box-shadow:0 0 0 6px #e6e9ef,0 0 0 8px #8a9099,0 8px 0 2px #0b3b70,0 14px 20px #0007}
+.btn small{display:block;font-size:12px;margin-top:4px}
+.btn.b2{color:#3a1d00;background:radial-gradient(circle at 35% 28%,#fff1b0,#ffb020 55%,#b06c00);box-shadow:0 0 0 6px #e6e9ef,0 0 0 8px #8a9099,0 8px 0 2px #7a4a00,0 14px 20px #0007}
+.btn:not(:disabled){animation:glow 1.2s ease-in-out infinite alternate}
+@keyframes glow{to{filter:brightness(1.25) drop-shadow(0 0 12px #fff8)}}
+.btn.down{transform:translateY(6px);box-shadow:0 0 0 6px #e6e9ef,0 0 0 8px #8a9099,0 2px 0 2px #0b3b70}
+.btn.b2.down{box-shadow:0 0 0 6px #e6e9ef,0 0 0 8px #8a9099,0 2px 0 2px #7a4a00}
+.btn:disabled{filter:grayscale(.8) brightness(.6);cursor:default}
+.btn:focus-visible,.slot:focus-visible,.coin:focus-visible{outline:4px solid var(--yel);outline-offset:6px}
+.slot{width:64px;min-height:96px;border-radius:12px;border:0;cursor:pointer;background:linear-gradient(90deg,#9aa1ab,#f1f3f7 40%,#c9ced6);box-shadow:inset 0 0 0 2px #8a9099;display:grid;justify-items:center;align-content:center;gap:6px;color:#2a1438;font:800 12px inherit}
+.slot i{width:8px;height:38px;border-radius:4px;background:#1b1530;box-shadow:inset 0 0 0 2px #000}
+.slot b{width:12px;height:12px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}
+.slot:disabled{cursor:default;opacity:.6}
+@media(max-width:520px){.deck{grid-template-columns:1fr auto;grid-template-areas:"led slot" "btns btns"}.led{grid-area:led;justify-self:start}.slot{grid-area:slot;min-height:64px;grid-template-columns:auto auto auto;width:auto;padding:0 12px}.slot i{width:30px;height:8px}.btns{grid-area:btns}}
+.deck{margin-top:12px}
+.coinbox{display:grid;justify-items:center;gap:4px}
+.coin{width:62px;aspect-ratio:1;border-radius:50%;border:0;cursor:pointer;font:800 15px/1.1 inherit;color:#5d6570;background:radial-gradient(circle at 35% 30%,#ffffff,#c9ced6 55%,#8a9099);box-shadow:inset 0 0 0 4px #b9bfca,inset 0 0 0 6px #e6e9ef,0 5px 0 #6b727c}
+.coin small{display:block;font-size:10px}
+.coin:active{transform:translateY(3px);box-shadow:inset 0 0 0 4px #b9bfca,inset 0 0 0 6px #e6e9ef,0 2px 0 #6b727c}
+.coin:disabled{opacity:.4;cursor:default}
+.coinbox b{font-size:13px;color:#f6eefc;white-space:nowrap;font-variant-numeric:tabular-nums}
+.slotbox{display:flex;gap:10px;align-items:center}
+.wline{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:13px;color:var(--mut)}
+.wline b{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:520px){.deck{grid-template-columns:auto 1fr;grid-template-areas:"led coin" "btns btns"}.slotbox{grid-area:coin;justify-self:end}.led{grid-area:led}.btns{grid-area:btns}}
+.fly{position:fixed;z-index:5;width:28px;height:28px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#b9bfca);box-shadow:0 2px 0 #6b727c;pointer-events:none;transition:transform .45s cubic-bezier(.5,-.4,.7,1),opacity .45s}
+/* 隠しボタン: 目立たない歯車。押すと整備用の引き出しが開く */
+.gear{position:absolute;right:8px;top:8px;width:40px;height:40px;border-radius:50%;border:0;background:#1b153040;color:#fff;cursor:pointer;display:grid;place-items:center;opacity:.45;transition:opacity .2s}
+.gear:hover,.gear:focus-visible{opacity:1}.gear:focus-visible{outline:3px solid var(--yel)}
+</style>
+<main class="machine">
+  <div class="view" id="view">
+    <div class="load" id="load">物理エンジン（WASM）を読み込み中…</div>
+    <div class="toast" id="toast">GET!</div>
+    <div class="broke" id="broke" hidden><span>予算 1,000円 を使い切りました</span><span id="brokeSum" style="font-size:15px"></span><button id="refill">財布を 1,000円 に戻す</button></div>
+    <button class="gear" id="gear" aria-label="整備パネルを開く" aria-controls="drawer" aria-expanded="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+    </button>
+    <div class="cams" id="cams" role="group" aria-label="視点">
+      <button data-cam="front">正面</button><button data-cam="left">左</button><button data-cam="right">右</button><button data-cam="diag">斜め</button><button data-cam="top">真上</button>
+    </div>
+  </div>
+  <div class="deck">
+    <div class="led" id="led"><span>CREDIT</span><b id="credit">0</b></div>
+    <div class="btns">
+      <button class="btn b1" id="b1" disabled aria-label="ボタン1 横移動">①<small>よこ →</small></button>
+      <button class="btn b2" id="b2" disabled aria-label="ボタン2 奥移動">②<small>おく ↑</small></button>
+    </div>
+    <div class="slotbox">
+      <div class="coinbox"><button class="coin" id="coin" aria-label="100円玉を入れる">100<small>入れる</small></button><b id="cash">¥1,000</b></div>
+      <button class="slot" id="slot" aria-label="コイン投入口に100円を入れる"><i></i><b></b>100円</button>
+    </div>
+  </div>
+  <div class="wline"><span>使った <b id="spent">¥0</b></span><span>GET <b id="score">0</b></span><span>1個あたり <b id="per">—</b></span></div>
+</main>
+
+<style>
+/* ── 整備用の引き出し（右からスライド） ── */
+.scrim{position:fixed;inset:0;background:#0006;z-index:8}.scrim[hidden]{display:none}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,94vw);z-index:9;background:var(--bg);color:var(--ink);overflow-y:auto;overscroll-behavior:contain;box-shadow:-10px 0 40px #0005;transform:translateX(105%);visibility:hidden;transition:transform .3s,visibility .3s;padding:16px 18px 40px}
+.drawer.open{transform:none;visibility:visible}
+.dhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.dhead h2{font-size:22px}
+.dhead button{min-width:44px;min-height:44px;border:0;border-radius:12px;background:var(--panel);color:var(--ink);font:800 20px inherit;cursor:pointer}
+.drawer h3{font-size:17px;margin:22px 0 6px}
+.drawer .sub{color:var(--mut);font-size:13px;margin:0 0 6px}
+.machines{display:flex;flex-wrap:wrap;gap:6px}
+.machines button{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;font:14px inherit}
+.machines button small{display:none}
+.machines button[aria-pressed=true]{border-color:var(--cab,#1f6fc9);color:var(--cab,#1f6fc9);font-weight:800}
+.machines button:disabled{opacity:.55;cursor:default}
+.howto{margin:0;padding-left:1.2em;font-size:14px}
+.row{padding:9px 0;border-top:1px solid var(--line)}
+.row label{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.row output{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:800}
+.row p{margin:2px 0 4px;font-size:13px;color:var(--mut)}
+input[type=range]{width:100%;height:32px;accent-color:var(--pink)}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--pink)}
+.reset{width:100%;min-height:44px;border-radius:12px;border:2px solid var(--pink);background:transparent;color:var(--ink);font:800 15px inherit;cursor:pointer;margin:6px 0}
+.meter{font:13px/1.7 "JetBrains Mono",monospace;color:var(--mut);display:grid;grid-template-columns:auto 1fr;gap:0 12px}
+.meter b{color:var(--ink);text-align:right;font-weight:400;white-space:nowrap}
+.layers{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:22px}
+.layer{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.layer h3{margin:0 0 4px;font-size:17px}.layer h3 code{color:var(--pink);font-size:14px;margin-right:6px}
+.layer p{margin:0;font-size:15px}
+.layer .ex{margin-top:8px;font-size:13px;color:var(--mut)}
+.flow{background:#1b1530;color:#f6eefc;border-radius:16px;padding:16px 18px;margin-bottom:22px;font-size:15px}
+.flow ol{margin:6px 0 0;padding-left:1.3em}.flow code{color:var(--yel)}
+details.src{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px}
+details.src summary{cursor:pointer;font-weight:800;min-height:32px}
+.srcbar{display:flex;gap:10px;align-items:center;margin:8px 0}
+.srcbar button{min-height:40px;padding:0 16px;border-radius:10px;border:0;background:var(--pink);color:#fff;font:800 14px inherit;cursor:pointer}
+.srcbar span{font-size:13px;color:var(--mut)}
+details.src pre{margin:0;max-height:70vh;font-size:13px;line-height:1.55;background:light-dark(#fbf3f7,#160f28);border-radius:10px;padding:12px}
+</style>
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" aria-label="整備パネル" aria-hidden="true">
+  <div class="dhead"><h2>整備パネル</h2><button id="close" aria-label="閉じる">×</button></div>
+  <p class="sub">キー M でも開閉できます</p>
+
+  <h3>台の切り替え</h3>
+  <div class="machines" id="machines" role="group" aria-label="機種"></div>
+
+  <h3>アームと景品</h3>
+  <p class="sub">値は物理量。動かして挙動の変化を観察しよう</p>
+  <div class="row"><label for="grip">掴む力（モーター最大トルク）<output id="gripO"></output></label>
+    <p>JointMotor の maxForce。小さいと閉じきれない</p><input type="range" id="grip" min="0.3" max="4" step="0.1"></div>
+  <div class="row"><label for="hold">上昇後の保持率<output id="holdO"></output></label>
+    <p>上がりきった瞬間に掴む力へ掛ける倍率</p><input type="range" id="hold" min="0.1" max="1" step="0.05"></div>
+  <div class="row"><label for="fric">摩擦係数 μ<output id="fricO"></output></label>
+    <p>指と景品の Collider.friction</p><input type="range" id="fric" min="0.1" max="1.5" step="0.05"></div>
+  <div class="row"><label for="ts">時間の速さ<output id="tsO"></output></label>
+    <p>物理 dt は固定のまま、進める実時間を縮める</p><input type="range" id="ts" min="0.1" max="1" step="0.05"></div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="dbg"> 当たり判定を表示（debugRender）</label>
+    <label class="chk"><input type="checkbox" id="interp" checked> 描画補間（オフでカクつきを観察）</label>
+    <button class="reset" id="reset">景品を補充し直す（新しい seed）</button>
+  </div>
+  <div class="row meter" aria-live="off">
+    <span>状態</span><b id="mState">—</b>
+    <span>fps</span><b id="mFps">—</b>
+    <span>物理ステップ/フレーム</span><b id="mSteps">—</b>
+    <span>world.step 時間</span><b id="mMs">—</b>
+    <span>累計ステップ</span><b id="mTotal">—</b>
+    <span>剛体数</span><b id="mBodies">—</b>
+    <span>seed</span><b id="mSeed">—</b>
+  </div>
+
+  <h3>操作</h3>
+  <ul class="howto">
+    <li>100円玉か投入口をタップ（キー C）</li>
+    <li>①②は押している間だけ動く・一回きり（キー → / ↑）</li>
+    <li>画面をドラッグで回転、ピンチ/ホイールでズーム（キー A / D）</li>
+  </ul>
+
+  <h3>コードの読み方：「物理」と「見た目」を分ける</h3>
+  <p class="sub">ソースは §0〜§8 の層に分かれ、依存は上から下への一方向だけ。物理層は Three.js を知らないので、Node.js 上でヘッドレスに回して把持成功率をテストできる。</p>
+  <div class="layers" id="layers"></div>
+  <div class="flow">
+    <b>1フレームの流れ（§4 固定タイムステップ）</b>
+    <ol>
+      <li><code>acc += frameDt</code> … 経過実時間を貯金</li>
+      <li><code>while (acc ≥ dt)</code> 前状態を退避 → FSMがモーター/ハブを操作 → <code>world.step()</code>（WASM） → 新状態を取得 → 獲得判定</li>
+      <li><code>alpha = acc / dt</code> で前後の姿勢を補間して描画</li>
+    </ol>
+  </div>
+  <details class="src">
+    <summary>このページのソースコード全文を読む</summary>
+    <div class="srcbar"><button id="copy">コピー</button><span id="copyMsg">§ 見出しで検索すると読みやすい</span></div>
+    <pre><code id="srcView"></code></pre>
+  </details>
+</aside>
+
+<script type="module" id="app">
+// ┌──────────────────────────────────────────────────────────────────┐
+// │ UFOキャッチャー物理ラボ                                              │
+// │ 依存: Rapier 3D (Rust→WASM, base64内蔵版) / Three.js                │
+// │ 層構造（依存は一方向）:                                               │
+// │   §0 CONFIG → §1 MATH → §2 PHYSICS → §3a WALLET → §3 FSM → §4 LOOP │
+// │   → §5 VIEW(Three) → §6 INPUT → §7 UI → §8 BOOT                     │
+// │ §0〜§4 は描画APIに触れない＝ヘッドレス実行・単体テスト可能            │
+// └──────────────────────────────────────────────────────────────────┘
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs';
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+// ════════════════════════════════════════════════════════════════════
+// §0 CONFIG ─ 調整可能な定数はすべてここに集める（マジックナンバー禁止）
+//   単位系: 長さ m / 質量 kg / 時間 s / 角度 rad。Rapier は SI 単位系を前提に
+//   許容誤差（スリープ閾値・接触余裕）が決まっているため、現実寸法に近いほど安定する。
+// ════════════════════════════════════════════════════════════════════
+const CFG = {
+  gravity: -9.81,
+  dt: 1 / 120,              // 物理の固定刻み。描画fpsと独立させる（§4）
+  maxSubSteps: 6,           // 1フレームで回す最大ステップ数（"死のスパイラル"対策）
+  solverIters: 8,
+  softExtraSubsteps: 0,           // 拘束ソルバーの反復回数。指の把持が多重接触なので多め
+
+  box: { hx: 1.0, hz: 0.8, h: 2.2, wall: 0.05 },        // 筐体の内寸(半幅)
+  chute: { x0: -1.0, x1: -0.55, z0: 0.35, z1: 0.8, rim: 0.12 }, // 取り出し口(左手前)
+  winY: -0.4,               // これより下に落ちた景品 = 獲得
+
+  claw: {
+    home: { x: -0.78, z: 0.58 }, topY: 1.75, minY: 0.42,
+    speedXZ: 0.45, speedY: 0.55,
+    hubR: 0.1, hubHalfH: 0.06, pivotR: 0.085,
+    fingers: 3, fingerR: 0.018, fingerDensity: 300,
+    // 指の形状（指ローカル平面: u=外向き, v=上向き）。この折れ線がカプセル列になる
+    fingerPath: [[0, 0], [0.05, -0.25], [-0.03, -0.34]],
+    openAngle: 0.55, closeAngle: -0.45, limits: [-0.7, 0.85],
+    motorStiffness: 60, motorDamping: 6,
+    stopGap: 0.2,           // レイの命中点からこの距離でハブ降下を止める
+  },
+  money: { budget: 1000, price: 100 },   // 予算と1プレイの料金（円）
+  play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9 }, // UIで変更する値（grip=最大トルク N·m）
+  prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
+  // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
+  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご'].map((kind) => ({ kind, n: 2 })),
+  theme: { body: '#e9407a', title: 'CLAW LAB', sub: 'メンダコ 入荷しました' },
+};
+
+// ── 機種 = CFG への「差分」。データだけで新しい機種を追加できる ─────────────
+//   applyMachine は「既定値の複製 → 差分を深くマージ」。差分に書かない項目は既定値のまま。
+const BASE_CFG = structuredClone(CFG);
+const MACHINES = {
+  big: {
+    name: 'メンダコBIG', desc: '実機写真を参考: ボールプール＋奥に陳列棚＋白いUFOヘッド',
+    cfg: {
+      box: { hx: 1.5, hz: 1.6, h: 2.9, shelf: 0.62 },          // shelf: 奥の陳列棚の奥行き
+      chute: { x0: -1.5, x1: -0.45, z0: 0.55, z1: 1.6, rim: 0.3 },
+      claw: {
+        home: { x: -0.975, z: 1.075 }, topY: 2.4, minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
+        hubR: 0.26, hubHalfH: 0.11, pivotR: 0.24, fingerR: 0.045, fingerDensity: 150,
+        fingerPath: [[0, 0], [0.15, -0.75], [-0.09, -1.02]],   // 標準機の3倍
+        motorStiffness: 450, motorDamping: 45, stopGap: 0.55,
+      },
+      // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
+      play: { grip: 12, gripMax: 30, hold: 0.5, friction: 0.9 },
+      prize: { density: 12 }, layout: 'pile', pileLayers: 2,
+      pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
+      lineup: [
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#d8442f', name: 'メンダコ(あか)', upright: true },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#f2c12e', name: 'メンダコ(きいろ)', upright: true },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#f3a0b4', name: 'メンダコ(ピンク)', upright: true },
+        { kind: 'メンダコ', n: 2, scale: 3, color: '#f3f0ea', name: 'メンダコ(しろ)', upright: true },
+      ],
+      theme: { body: '#ecebf0', accent: '#ef6fa0', floor: '#f7f7f5', title: 'MENDAKO BIG', sub: '超BIG ぬいぐるみ', backdrop: 'shelves' },
+    },
+  },
+  std: { name: 'スタンダード', desc: '小さめの景品がいろいろ', cfg: {} },
+};
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+function deepMerge(dst, src) {
+  for (const [k, v] of Object.entries(src)) isObj(v) && isObj(dst[k]) ? deepMerge(dst[k], v) : (dst[k] = structuredClone(v));
+  return dst;
+}
+function applyMachine(id) {
+  for (const k of Object.keys(CFG)) delete CFG[k];
+  deepMerge(Object.assign(CFG, structuredClone(BASE_CFG)), MACHINES[id].cfg);  // CFG の参照は不変のまま中身だけ差し替え
+}
+
+// 衝突グループ: 32bit = 上位16bit「自分の所属」| 下位16bit「衝突相手のマスク」
+// 両者のマスクが互いの所属を含むときだけ接触が生成される（対称テスト）。
+const G = { MACHINE: 1, PRIZE: 2, FINGER: 4, HUB: 8 };
+const groups = (member, filter) => (member << 16) | filter;
+const GROUPS = {
+  machine: groups(G.MACHINE, G.PRIZE | G.FINGER),
+  prize:   groups(G.PRIZE, 0xffff),
+  finger:  groups(G.FINGER, G.MACHINE | G.PRIZE), // 指同士・ハブとは衝突させない
+  hub:     groups(G.HUB, G.PRIZE),
+  ray:     groups(0xffff, G.MACHINE | G.PRIZE),   // 降下判定レイはアームを無視
+};
+
+// ════════════════════════════════════════════════════════════════════
+// §1 MATH ─ 依存ゼロの小さなベクトル/クォータニオン関数
+//   物理エンジン型({x,y,z})と描画エンジン型(THREE.Vector3)の橋渡しを
+//   プレーンオブジェクトで行うと、層同士が互いを知らずに済む。
+// ════════════════════════════════════════════════════════════════════
+const V = {
+  add: (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }),
+  sub: (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }),
+  scale: (a, s) => ({ x: a.x * s, y: a.y * s, z: a.z * s }),
+  len: (a) => Math.hypot(a.x, a.y, a.z),
+  norm: (a) => V.scale(a, 1 / (V.len(a) || 1)),
+  lerp: (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }),
+};
+const Q = {
+  id: () => ({ x: 0, y: 0, z: 0, w: 1 }),
+  axisAngle(ax, ang) { const s = Math.sin(ang / 2); return { x: ax.x * s, y: ax.y * s, z: ax.z * s, w: Math.cos(ang / 2) }; },
+  // 単位ベクトル a を b へ回す最短回転。q = normalize(1 + a·b, a×b)
+  fromTo(a, b) {
+    const d = a.x * b.x + a.y * b.y + a.z * b.z;
+    if (d < -0.9999) return Q.axisAngle(Math.abs(a.x) < 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }, Math.PI);
+    const q = { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x, w: 1 + d };
+    const n = Math.hypot(q.x, q.y, q.z, q.w); return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
+  },
+  mul: (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w }),
+  // ベクトル v を q で回す: v' = v + 2w(u×v) + 2u×(u×v)   (u = q.xyz)
+  rotate(q, v) {
+    const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
+    return { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) };
+  },
+  // 直交基底（右・上・前）→ クォータニオン。回転行列の対角和から安定な分岐で求める
+  fromBasis(r, u, f) {
+    const m00 = r.x, m01 = u.x, m02 = f.x, m10 = r.y, m11 = u.y, m12 = f.y, m20 = r.z, m21 = u.z, m22 = f.z, tr = m00 + m11 + m22;
+    let q;
+    if (tr > 0) { const S = Math.sqrt(tr + 1) * 2; q = { w: S / 4, x: (m21 - m12) / S, y: (m02 - m20) / S, z: (m10 - m01) / S }; }
+    else if (m00 > m11 && m00 > m22) { const S = Math.sqrt(1 + m00 - m11 - m22) * 2; q = { w: (m21 - m12) / S, x: S / 4, y: (m01 + m10) / S, z: (m02 + m20) / S }; }
+    else if (m11 > m22) { const S = Math.sqrt(1 + m11 - m00 - m22) * 2; q = { w: (m02 - m20) / S, x: (m01 + m10) / S, y: S / 4, z: (m12 + m21) / S }; }
+    else { const S = Math.sqrt(1 + m22 - m00 - m11) * 2; q = { w: (m10 - m01) / S, x: (m02 + m20) / S, y: (m12 + m21) / S, z: S / 4 }; }
+    return q;
+  },
+  // 球面線形補間（描画補間で使う）。内積が負なら反対側を選び最短経路にする
+  slerp(a, b, t) {
+    let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, s = 1;
+    if (d < 0) { d = -d; s = -1; }
+    if (d > 0.9995) { // ほぼ同じ向き: 線形補間で十分（0除算回避）
+      const q = { x: a.x + (s * b.x - a.x) * t, y: a.y + (s * b.y - a.y) * t, z: a.z + (s * b.z - a.z) * t, w: a.w + (s * b.w - a.w) * t };
+      const n = Math.hypot(q.x, q.y, q.z, q.w); return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
+    }
+    const th = Math.acos(d), k0 = Math.sin((1 - t) * th) / Math.sin(th), k1 = s * Math.sin(t * th) / Math.sin(th);
+    return { x: a.x * k0 + b.x * k1, y: a.y * k0 + b.y * k1, z: a.z * k0 + b.z * k1, w: a.w * k0 + b.w * k1 };
+  },
+};
+// 再現性のある乱数（同じseed → 同じ景品配置。Rapierは決定論的なので結果も再現する）
+function mulberry32(seed) {
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ぬいぐるみ用の閉じた三角形メッシュ（緯線×経線の球を変形）。
+//   上半分は y を top 倍、下半分は bottom 倍に潰し、赤道付近に skirt 振幅で8つの膨らみ。
+//   返す頂点はそのまま軟体の「粒子」になり、描画メッシュの頂点にもなる（1対1対応）。
+function plushMesh(R, nLat = 5, nLon = 10, top = 0.7, bottom = 0.28, skirt = 0.07) {
+  const v = [0, top * R, 0], idx = [];
+  for (let i = 1; i <= nLat; i++) {
+    const th = (Math.PI * i) / (nLat + 1);
+    for (let j = 0; j < nLon; j++) {
+      const ph = (2 * Math.PI * j) / nLon;
+      let y = Math.cos(th); y = y > 0 ? y * top : y * bottom;
+      const sk = 1 + skirt * Math.cos(8 * ph) * Math.exp(-(((y + 0.08) / 0.1) ** 2));
+      v.push(Math.sin(th) * Math.cos(ph) * R * sk, y * R, Math.sin(th) * Math.sin(ph) * R * sk);
+    }
+  }
+  const S = nLat * nLon + 1; v.push(0, -bottom * R, 0);
+  for (let j = 0; j < nLon; j++) idx.push(0, 1 + ((j + 1) % nLon), 1 + j);                       // 北極の扇
+  for (let i = 0; i < nLat - 1; i++) for (let j = 0; j < nLon; j++) {                                  // 帯
+    const a = 1 + i * nLon + j, b = 1 + i * nLon + ((j + 1) % nLon), c = a + nLon, d = b + nLon;
+    idx.push(a, b, d, a, d, c);
+  }
+  const base = 1 + (nLat - 1) * nLon;
+  for (let j = 0; j < nLon; j++) idx.push(S, base + j, base + ((j + 1) % nLon));                    // 南極の扇
+  // 姿勢推定に使う目印: 頂点0=てっぺん, front=赤道上の +z 方向の頂点
+  const front = 1 + (Math.round((nLat + 1) / 2) - 1) * nLon + Math.round(nLon / 4);
+  return { v: new Float32Array(v), idx: new Uint32Array(idx), top: 0, front, nLat, nLon, S, R, topK: top, bottomK: bottom, skirt };
+}
+// 閉じたメッシュの体積 = 原点と各三角形が作る四面体の符号付き体積の和（発散定理）
+function meshVolume(v, idx) {
+  let s = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    s += v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c]);
+  }
+  return Math.abs(s) / 6;
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §2 PHYSICS LAYER ─ 「形状記述(Part)」を唯一の真実とする
+//   Part = { shape, dims, at, rot, color }。ここから
+//     ・物理: ColliderDesc を生成（この層）
+//     ・描画: Mesh を生成（§5 View 層）
+//   を導出する。両者が同じデータから作られるので見た目と当たり判定がズレない。
+//   ただし deco:true のパーツは描画専用。複雑な見た目(楕円体・トーラス・目)を
+//   単純な凸形状の組み合わせ(物理プロキシ)で近似する ─ ゲーム物理の定石。
+// ════════════════════════════════════════════════════════════════════
+function createPhysics(R, seed = 1) {
+  const world = new R.World({ x: 0, y: CFG.gravity, z: 0 });
+  world.timestep = CFG.dt;
+  world.numSolverIterations = CFG.solverIters;
+  // 軟体の「強く叩かれたら追加サブステップ」を制限。速いぶつかりは少ない遊びなのでコスト優先
+  world.integrationParameters.softBodiesMaxExtraSubsteps = CFG.softExtraSubsteps;
+  const entities = [];           // { body, parts, role, prev, curr, alive }
+  const X = (ang) => Q.axisAngle({ x: 1, y: 0, z: 0 }, ang), Z = (ang) => Q.axisAngle({ x: 0, y: 0, z: 1 }, ang);
+  const events = [];             // 層の外へ伝えたい出来事（獲得など）。Viewはこれを読むだけ
+
+  function colliderDesc(p) {
+    const d = p.dims;
+    const desc = p.shape === 'ball' ? R.ColliderDesc.ball(d[0])
+      : p.shape === 'capsule' ? R.ColliderDesc.capsule(d[0], d[1])
+      : p.shape === 'cylinder' ? R.ColliderDesc.cylinder(d[0], d[1])
+      : R.ColliderDesc.cuboid(d[0], d[1], d[2]);
+    const at = p.at || [0, 0, 0];
+    return desc.setTranslation(at[0], at[1], at[2]).setRotation(p.rot || Q.id());
+  }
+
+  // body種別 × Part配列 → 剛体1つ（＋複合コライダー）
+  function spawn({ type, pos, rot, parts, role, density = 1, friction = 0.7, restitution = 0, cg }) {
+    const bd = (type === 'fixed' ? R.RigidBodyDesc.fixed()
+      : type === 'kinematic' ? R.RigidBodyDesc.kinematicPositionBased()
+      : R.RigidBodyDesc.dynamic())
+      .setTranslation(pos.x, pos.y, pos.z).setRotation(rot || Q.id());
+    const body = world.createRigidBody(bd);
+    for (const p of parts) {
+      if (p.deco) continue; // 見た目専用パーツ（目・ヒレ等）はコライダーを作らない
+      world.createCollider(colliderDesc(p).setDensity(density).setFriction(friction)
+        .setRestitution(restitution).setCollisionGroups(cg), body);
+    }
+    const e = { body, parts, role, alive: true, prev: null, curr: null };
+    snapshot(e); e.prev = e.curr;
+    entities.push(e);
+    return e;
+  }
+  function snapshot(e) {
+    if (e.soft) return snapshotSoft(e);
+    const t = e.body.translation(), r = e.body.rotation();
+    e.curr = { p: { x: t.x, y: t.y, z: t.z }, q: { x: r.x, y: r.y, z: r.z, w: r.w } };
+  }
+  function despawn(e) { e.soft ? world.removeSoftBody(e.soft) : world.removeRigidBody(e.body); e.alive = false; }
+
+  // ── 軟体: 粒子の集まり。姿勢という概念がないので「てっぺん」「正面」の粒子から推定する ──
+  function snapshotSoft(e) {
+    const pos = e.soft.particlePositions().slice(), c = e.soft.centerOfMass();
+    const P = (i) => ({ x: pos[i * 3], y: pos[i * 3 + 1], z: pos[i * 3 + 2] });
+    const up = V.norm(V.sub(P(e.mesh.top), c));
+    let f = V.sub(P(e.mesh.front), c); f = V.norm(V.sub(f, V.scale(up, f.x * up.x + f.y * up.y + f.z * up.z)));
+    const r = { x: up.y * f.z - up.z * f.y, y: up.z * f.x - up.x * f.z, z: up.x * f.y - up.y * f.x };
+    e.curr = { p: { x: c.x, y: c.y, z: c.z }, q: Q.fromBasis(r, up, f), pos };
+  }
+  function spawnSoft({ pos, yaw, k, l, t }) {
+    const sp = t.soft, R0 = sp.R * k, mesh = plushMesh(R0, undefined, undefined, sp.top, sp.bottom, sp.skirt);
+    const rest = mesh.v.slice(), v = mesh.v, q = Q.axisAngle({ x: 0, y: 1, z: 0 }, yaw);
+    for (let i = 0; i < v.length; i += 3) {     // 初期姿勢は頂点を直接回して置く（軟体に「回転」は無い）
+      const w = Q.rotate(q, { x: v[i], y: v[i + 1], z: v[i + 2] });
+      v[i] = w.x + pos.x; v[i + 1] = w.y + pos.y; v[i + 2] = w.z + pos.z;
+    }
+    const mass = (l.density ?? CFG.prize.density) * meshVolume(rest, mesh.idx);
+    const desc = R.SoftBodyDesc.trimesh(v, mesh.idx)
+      .setShapeMatching(true)          // 元の形へ戻ろうとする力（綿の反発）
+      .setVolumePreservation(true)     // 中身が詰まっていて潰れきらない
+      .setSoftness(sp.freq, sp.damping) // 固有振動数[Hz]が低いほど柔らかい。減衰比1=臨界減衰で弾まない
+      .setMass(mass).setLinearDamping(1.5).setParticleRadius(0.012) // 粒子の厚み(既定は大きめで床から浮く)
+      .setSurfaceCollider(R.ColliderDesc.ball(0.01).setFriction(CFG.play.friction).setRestitution(0).setCollisionGroups(GROUPS.prize));
+    const soft = world.createSoftBody(desc);
+    const parts = t.parts.map(([shape, dims, at, o = {}]) => ({ shape, dims: dims.map((d) => d * k), at: at.map((a) => a * k), color: l.color ?? t.color, ...o }));
+    // 飾りは「一番近い粒子」にピン留めして、変形しても表面に付いてくるようにする
+    for (const p of parts) {
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < rest.length; i += 3) { const d = (rest[i] - p.at[0]) ** 2 + (rest[i + 1] - p.at[1]) ** 2 + (rest[i + 2] - p.at[2]) ** 2; if (d < bd) { bd = d; best = i / 3; } }
+      p.pin = best;
+    }
+    const e = { soft, mesh, rest, parts, R0, role: 'prize', color: l.color ?? t.color, alive: true, prev: null, curr: null };
+    snapshot(e); e.prev = e.curr; entities.push(e);
+    return e;
+  }
+
+  // 奥の陳列棚ぶん、遊べる範囲の奥端を手前にずらす（棚とプレイ場はガラスで仕切る）
+  const zBack = () => -CFG.box.hz + (CFG.box.shelf ?? 0);
+
+  // ── 筐体: 床に「穴」を空けるため、床を2枚の箱に分割する ───────────
+  function buildMachine() {
+    const { hx, hz, h, wall: w } = CFG.box, c = CFG.chute;
+    const box = (cx, cy, cz, sx, sy, sz, color, glass) =>
+      ({ shape: 'cuboid', dims: [sx, sy, sz], at: [cx, cy, cz], color, glass });
+    const floorC = CFG.theme.floor ?? '#f3d36b', wallC = CFG.theme.body;
+    const parts = [
+      box((c.x1 + hx) / 2, -w, 0, (hx - c.x1) / 2, w, hz, floorC),           // 床 右側
+      box((c.x0 + c.x1) / 2, -w, (-hz + c.z0) / 2, (c.x1 - c.x0) / 2, w, (c.z0 + hz) / 2, floorC), // 床 左奥
+      box(0, h / 2, -hz - w, hx + 2 * w, h / 2, w, wallC),                    // 背面
+      box(-hx - w, h / 2, 0, w, h / 2, hz, '#bfe6ff', true), box(hx + w, h / 2, 0, w, h / 2, hz, '#bfe6ff', true), // 側面ガラス
+      box(0, h / 2, hz + w, hx + 2 * w, h / 2, w, '#bfe6ff', true),           // 前面ガラス
+      // 取り出し口のガード（アクリル板）。景品が転がり込むのを防ぐ
+      box(c.x1, c.rim / 2, (c.z0 + c.z1) / 2, 0.01, c.rim / 2, (c.z1 - c.z0) / 2, '#bfe6ff', true),
+      box((c.x0 + c.x1) / 2, c.rim / 2, c.z0, (c.x1 - c.x0) / 2, c.rim / 2, 0.01, '#bfe6ff', true),
+    ];
+    if (CFG.pit) {  // ボールプールの物理プロキシ: 球の上面あたりに平らな床をもう一枚（取り出し口は避ける）
+      const t = CFG.pit.r * 1.6, zb = zBack();
+      parts.push(box((c.x1 + hx) / 2, t / 2, (zb + hz) / 2, (hx - c.x1) / 2, t / 2, (hz - zb) / 2, floorC, false),
+        box((c.x0 + c.x1) / 2, t / 2, (zb + c.z0) / 2, (c.x1 - c.x0) / 2, t / 2, (c.z0 - zb) / 2, floorC, false));
+      parts.at(-1).hidden = parts.at(-2).hidden = true;   // 描画しない（球が見える）
+    }
+    if (CFG.box.shelf) parts.push(box(0, h / 2, zBack() - 0.01, hx, h / 2, 0.01, '#bfe6ff', true)); // 棚の前の仕切りガラス
+    return spawn({ type: 'fixed', pos: { x: 0, y: 0, z: 0 }, parts, role: 'machine', friction: 0.6, cg: GROUPS.machine });
+  }
+
+  // ── クレーン: キネマティックなハブ + 動的な指3本を回転ジョイントで接続 ──
+  //   ハブ = 位置を直接指定する「キネマティック剛体」（無限質量。景品に押し負けない）
+  //   指   = 動的剛体。ジョイントモーターがトルクで開閉 → 掴む力が"物理量"になる
+  function buildClaw() {
+    const k = CFG.claw;
+    const hub = spawn({ type: 'kinematic', pos: { x: k.home.x, y: k.topY, z: k.home.z },
+      parts: [{ shape: 'cylinder', dims: [k.hubHalfH, k.hubR], color: k.ufo ? '#f4f4f2' : '#c9ced6' }, // 吊りワイヤーは View 側で伸縮描画
+        // ufo: 白い丸ドーム＋黄色い表示窓の見た目（deco なので当たり判定は円柱のまま）
+        ...(k.ufo ? [{ shape: 'ball', dims: [k.hubR * 1.3], at: [0, k.hubHalfH * 0.8, 0], scale: [1, 0.72, 1], color: '#f4f4f2', deco: true },
+          { shape: 'cuboid', dims: [k.hubR * 0.55, k.hubR * 0.22, 0.012], at: [0, k.hubHalfH + k.hubR * 0.32, k.hubR * 1.08], rot: X(-0.35), color: '#f2d43a', deco: true },
+          { shape: 'torus', dims: [k.hubR * 1.02, k.hubR * 0.1], at: [0, -k.hubHalfH * 0.4, 0], rot: X(Math.PI / 2), color: '#c9ced6', deco: true }] : [])],
+      role: 'hub', cg: GROUPS.hub });
+    const fingers = [];
+    for (let i = 0; i < k.fingers; i++) {
+      const a = Math.PI / 2 + (i * 2 * Math.PI) / k.fingers;     // 1本目を手前(+z)に
+      const out = { x: Math.cos(a), y: 0, z: Math.sin(a) };      // 外向き
+      const tangent = { x: -Math.sin(a), y: 0, z: Math.cos(a) }; // 回転軸
+      // 2D折れ線 → 3D カプセル列。カプセルはローカルY軸方向なので Y→線分方向 へ回す
+      const pts = k.fingerPath.map(([u, v]) => ({ x: out.x * u, y: v, z: out.z * u }));
+      const parts = [];
+      for (let j = 0; j < pts.length - 1; j++) {
+        const seg = V.sub(pts[j + 1], pts[j]), mid = V.lerp(pts[j], pts[j + 1], 0.5);
+        parts.push({ shape: 'capsule', dims: [V.len(seg) / 2, k.fingerR], at: [mid.x, mid.y, mid.z],
+          rot: Q.fromTo({ x: 0, y: 1, z: 0 }, V.norm(seg)), color: '#dfe3ea' });
+      }
+      const anchor = { x: out.x * k.pivotR, y: -k.hubHalfH, z: out.z * k.pivotR };
+      const hp = hub.body.translation();
+      const f = spawn({ type: 'dynamic', pos: V.add(hp, anchor), parts, role: 'finger',
+        density: k.fingerDensity, friction: CFG.play.friction, cg: GROUPS.finger });
+      // 指ローカル座標の向き = ハブと同じ（回転させずに作った）ので、軸は両側で同じ tangent でよい
+      const joint = world.createImpulseJoint(R.JointData.revolute(anchor, { x: 0, y: 0, z: 0 }, tangent), hub.body, f.body, true);
+      joint.setLimits(k.limits[0], k.limits[1]);
+      // ForceBased: stiffness/damping/maxForce が質量に依らない実トルク[N·m]になる
+      // （既定の AccelerationBased は質量で正規化されるため「力」の意味が薄れる）
+      joint.configureMotorModel(R.MotorModel.ForceBased);
+      fingers.push({ e: f, joint });
+    }
+    return { hub, fingers };
+  }
+
+  // ── 景品: 複合コライダーで「ぬいぐるみっぽさ」を作る ─────────────────
+  // 景品カタログ: [shape, dims, at, opts]。opts = { rot, scale, color, deco }
+  //   物理パーツ(deco無し)＝当たり判定 / deco パーツ＝見た目だけ
+  const eyes = (y, z, gap = 0.03, r = 0.012) => [-1, 1].map((sx) => ['ball', [r], [sx * gap, y, z], { deco: true, color: '#1b1530' }]);
+  const CATALOG = [
+    { name: 'くま', color: '#b0763f', parts: [['ball', [0.12], [0, 0, 0]], ['ball', [0.085], [0, 0.17, 0]],
+      ['ball', [0.035], [0.065, 0.24, 0]], ['ball', [0.035], [-0.065, 0.24, 0]], ...eyes(0.18, 0.078)] },
+    // メンダコ: 剛体ではなく「軟体(SoftBody)」。綿入りの布袋を、形状維持(shape matching)＋
+    //   体積保存＋柔らかいバネで近似する。parts は見た目の飾りだけ（表面の粒子に貼り付く）
+    //   形は実物のぬいぐるみに寄せた「豆形」: 高さ≒幅、上に小さな耳ヒレ、離れた点目
+    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 0.85, bottom: 0.55, skirt: 0.02 }, parts: [
+      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.1, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
+      ...eyes(0.035, 0.136, 0.05, 0.011)] },
+    { name: 'ボール', color: '#3a7bf2', parts: [['ball', [0.12], [0, 0, 0]]] },
+    // ペンギン: カプセル1本が物理。腹・くちばし・目は deco
+    { name: 'ペンギン', color: '#26324a', parts: [['capsule', [0.07, 0.09], [0, 0, 0]],
+      ['ball', [0.072], [0, -0.02, 0.035], { deco: true, scale: [1, 1.3, 0.8], color: '#f4f4f4' }],
+      ['cone', [0.05, 0.022], [0, 0.07, 0.1], { deco: true, rot: X(Math.PI / 2), color: '#ffb020' }],
+      ...eyes(0.1, 0.075, 0.03)] },
+    { name: 'カプセル', color: '#2fbf8a', parts: [['capsule', [0.08, 0.095], [0, 0, 0]]] },
+    // ドーナツ: 凹形状は凸の和で近似（球8個のリング）。見た目はトーラス
+    { name: 'ドーナツ', color: '#d9a066', parts: [
+      ...Array.from({ length: 8 }, (_, i) => { const t = (i / 8) * Math.PI * 2;
+        return ['ball', [0.045], [Math.cos(t) * 0.1, 0, Math.sin(t) * 0.1], {}]; }),
+      ['torus', [0.1, 0.045], [0, 0, 0], { deco: true, rot: X(Math.PI / 2) }],
+      ['torus', [0.1, 0.03], [0, 0.022, 0], { deco: true, rot: X(Math.PI / 2), scale: [1, 1, 0.7], color: '#f57fb0' }]] },
+    { name: '箱', color: '#ff8a3d', parts: [['cuboid', [0.1, 0.08, 0.1], [0, 0, 0]]] },
+    { name: 'ひよこ', color: '#ffd23f', parts: [['ball', [0.095], [0, 0, 0]],
+      ['cone', [0.04, 0.02], [0, 0.0, 0.105], { deco: true, rot: X(Math.PI / 2), color: '#ff8a1f' }],
+      ...eyes(0.03, 0.085, 0.035)] },
+    { name: 'だんご', color: '#f5a3c0', parts: [['ball', [0.075], [-0.12, 0, 0]], ['ball', [0.075], [0, 0, 0]], ['ball', [0.075], [0.12, 0, 0]]] },
+  ];
+  // カタログの寸法を scale 倍する（球・カプセル・箱…すべて長さの次元なので一律に掛けられる）
+  const scaled = (parts, k) => parts.map(([shape, dims, at, o = {}]) => [shape, dims.map((d) => d * k), at.map((a) => a * k), o]);
+  function spawnPrizes(rng) {
+    const out = [], { hx, hz } = CFG.box, c = CFG.chute, zb = zBack(), dz = hz - zb; // dz: 遊べる奥行き
+    const y0 = CFG.pit ? CFG.pit.r * 1.6 : 0;  // ボールプール(の物理床)の上に置く
+    const list = CFG.lineup.flatMap((l) => Array.from({ length: l.n }, () => l));
+    // grid 配置: 店員が1個ずつ並べるように、重ならないマス目へ置く（大型ぬいぐるみ機の実際の陳列）
+    //   軟体どうしの接触は計算が重いので、山積みにしないことは性能面でも効く
+    let slots = null;
+    if (CFG.layout === 'grid') {
+      const r = 0.15 * Math.max(...list.map((l) => l.scale ?? 1)), cell = 2 * r + 0.04;
+      const nx = Math.floor((hx - c.x1) / cell), nz = Math.floor(dz / cell);
+      slots = [];
+      for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) slots.push({ x: c.x1 + cell * (a + 0.5), z: zb + cell * (b + 0.5) });
+      for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; } // シャッフル
+    }
+    list.forEach((l, i) => {
+      const t = CATALOG.find((p) => p.name === l.kind), k = l.scale ?? 1, r = 0.15 * k; // r: おおよその半径
+      // pile(既定): 取り出し口の右側〜奥にランダム、段ごとに高さをずらして落とし、積み重なるに任せる
+      const sl = slots?.[i % slots.length];
+      const pos = sl ? { x: sl.x + (rng() - 0.5) * 0.04, y: y0 + 0.12 * k + 0.02, z: sl.z + (rng() - 0.5) * 0.04 }
+        : { x: c.x1 + r + 0.15 + rng() * (hx - c.x1 - 2 * r - 0.15), y: y0 + r + 0.05 + (i % (CFG.pileLayers ?? 5)) * 2.2 * r, z: zb + r + rng() * (dz - 2 * r) };
+      // upright: 店員が"顔を前に向けて"並べる景品（向きだけ乱数、傾きは小さく）
+      const rot = l.upright ? Q.axisAngle(V.norm({ x: (rng() - 0.5) * 0.3, y: 1, z: (rng() - 0.5) * 0.3 }), (rng() - 0.5) * 1.6)
+        : Q.axisAngle(V.norm({ x: rng() - 0.5, y: rng() - 0.5, z: rng() - 0.5 }), rng() * Math.PI);
+      if (t.soft) { const e = spawnSoft({ pos, yaw: (rng() - 0.5) * 1.6, k, l, t }); e.name = l.name ?? t.name; out.push(e); return; }
+      const e = spawn({ type: 'dynamic', pos, rot, role: 'prize', density: l.density ?? CFG.prize.density,
+        friction: CFG.play.friction, restitution: CFG.prize.restitution, cg: GROUPS.prize,
+        parts: scaled(t.parts, k).map(([shape, dims, at, o]) => ({ shape, dims, at, color: l.color ?? t.color, ...o })) });
+      e.name = l.name ?? t.name; out.push(e);
+    });
+    return out;
+  }
+
+  // ── ボールプール: 床一面の小さなプラスチック球 ─────────────────────────
+  //   実験すると、数百個の剛体球と軟体の接触で1ステップ +2〜5ms 重くなった。
+  //   そこで「見た目は球、物理は少し持ち上げた平らな床」という物理プロキシにする
+  //   （§2 冒頭の deco と同じ考え方）。球の座標だけ決定論的に作り、描画は §5 のインスタンシング。
+  function layoutPit(rng) {
+    const P = CFG.pit; if (!P) return [];
+    const { hx, hz } = CFG.box, c = CFG.chute, d = P.r * 1.9, out = [];
+    for (let layer = 0; layer < P.layers; layer++)
+      for (let x = -hx + P.r + (layer % 2) * P.r; x < hx - P.r * 0.5; x += d)
+        for (let z = zBack() + P.r + (layer % 2) * P.r; z < hz - P.r * 0.5; z += d) {
+          if (x < c.x1 + P.r && z > c.z0 - P.r) continue;   // 取り出し口の穴には置かない
+          out.push({ x: x + (rng() - 0.5) * P.r * 0.5, y: P.r * (0.8 + layer * 1.5) + (rng() - 0.5) * P.r * 0.4,
+            z: z + (rng() - 0.5) * P.r * 0.5, color: P.colors[Math.floor(rng() * P.colors.length)] });
+        }
+    return out;
+  }
+
+  const machine = buildMachine();
+  const claw = buildClaw();
+  const pit = layoutPit(mulberry32(seed + 99));
+  let prizes = spawnPrizes(mulberry32(seed));
+  // 開店準備: 景品の落下・転がりをプレイヤーに見せないよう、描画前にまとめて物理を進める。
+  //   実機でも店員がシャッターを閉めて補充し、落ち着いてから営業する。
+  //   その間に取り出し口へ落ちた景品は「GET」に数えず静かに撤去する。
+  function settle() {
+    // 全景品が眠る（＝静止判定される）まで進める。上限 settle 秒。眠った軟体は計算コストほぼゼロ
+    const n = Math.round(CFG.prize.settle / CFG.dt), asleep = (p) => (p.soft ? p.soft.isSleeping() : p.body.isSleeping());
+    for (let i = 0; i < n; i++) {
+      world.step();
+      if (i % 30 === 0) {
+        for (const p of prizes) if (p.alive) { snapshot(p); if (p.curr.p.y < 0) despawn(p); }
+        if (i > 120 && prizes.every((p) => !p.alive || asleep(p))) break;
+      }
+    }
+    for (const e of entities) if (e.alive) { snapshot(e); e.prev = e.curr; }  // 補間の始点もリセット
+  }
+  settle();
+
+  return {
+    R, world, entities, events, machine, claw, get prizes() { return prizes; }, pit,
+    snapshot, despawn,
+    reset(newSeed) {
+      for (const p of prizes) if (p.alive) despawn(p);
+      prizes = spawnPrizes(mulberry32(newSeed)); settle();
+    },
+    setFriction(mu) { for (const e of entities) if (e.alive && (e.role === 'prize' || e.role === 'finger')) {
+      if (e.soft) { for (let i = 0; i < e.soft.numMeshes(); i++) e.soft.meshCollider(i)?.setFriction(mu); continue; }
+      for (let i = 0; i < e.body.numColliders(); i++) e.body.collider(i).setFriction(mu); } },
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §3 CLAW CONTROLLER ─ 有限状態機械（FSM）
+//   各状態は { enter, update } の純粋なオブジェクト。update が次状態名を返すと遷移。
+//   「いつ何をするか（FSM）」と「どう動かすか（アクチュエータ関数）」を分離している。
+// ════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════
+// §3a WALLET ─ お金のルール。物理とも描画とも無関係な純粋ロジック
+//   「財布(cash) → 投入 → クレジット → プレイで消費」の2段階は実機と同じ。
+//   クレジットを挟むことで「投入」と「開始」を別の操作として扱える。
+// ════════════════════════════════════════════════════════════════════
+function createWallet({ budget, price } = CFG.money) {
+  let cash = budget, credits = 0, spent = 0;
+  return {
+    get cash() { return cash; }, get credits() { return credits; }, get spent() { return spent; },
+    get broke() { return cash < price && credits === 0; },
+    insert(yen = price) {            // 硬貨投入。足りなければ何もしない
+      if (cash < yen) return false;
+      cash -= yen; spent += yen; credits += Math.floor(yen / price); return true;
+    },
+    consume() { if (credits <= 0) return false; credits--; return true; }, // プレイ開始時に1消費
+    refill() { cash = budget; credits = 0; spent = 0; },
+  };
+}
+
+function createClaw(phys, wallet) {
+  const { R, world, claw } = phys, k = CFG.claw;
+  const hub = claw.hub.body;
+  const target = { x: k.home.x, y: k.topY, z: k.home.z }; // ハブの目標位置
+  let state = 'IDLE', timer = 0;
+
+  // ── アクチュエータ（物理への唯一の出口）──────────────────────────
+  function setGrip(angle, torque) {
+    for (const f of claw.fingers) {
+      f.joint.configureMotorPosition(angle, k.motorStiffness, k.motorDamping);
+      f.joint.setMotorMaxForce(torque);      // ← UFOキャッチャーの「アームの強さ」の正体
+      f.e.body.wakeUp();
+    }
+  }
+  // キネマティック剛体は「次ステップの位置」を予約する。速度は位置差分から自動算出され、
+  // 接触する動的剛体へ正しく運動量が伝わる（setTranslation でワープさせるとそうならない）
+  function driveHub(dt) {
+    const p = hub.translation(), d = V.sub(target, p);
+    const maxXZ = k.speedXZ * dt, maxY = k.speedY * dt;
+    const step = { x: clamp(d.x, maxXZ), y: clamp(d.y, maxY), z: clamp(d.z, maxXZ) };
+    hub.setNextKinematicTranslation(V.add(p, step));
+    return V.len(d) < 1e-3;                  // 到着したか
+  }
+  const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+  // 降下停止判定: ハブ直下へレイを飛ばす（クエリパイプライン）。アームのグループは除外
+  function clearanceBelow() {
+    const p = hub.translation();
+    const ray = new R.Ray({ x: p.x, y: p.y - k.hubHalfH - 0.001, z: p.z }, { x: 0, y: -1, z: 0 });
+    const hit = world.castRay(ray, 5, true, undefined, GROUPS.ray);
+    return hit ? hit.timeOfImpact : Infinity;
+  }
+  const { box } = CFG, lim = { x0: -box.hx + 0.2, x1: box.hx - 0.2, z0: -box.hz + (box.shelf ?? 0) + 0.2, z1: box.hz - 0.2 };
+
+  // ── 状態表 ───────────────────────────────────────────────────────
+  //   input = { b1, b2 }（押しっぱなし中 true）。実機同様: ①横 → ②奥 の一回きり操作
+  const S = {
+    IDLE:     { enter: () => setGrip(k.closeAngle * 0.3, CFG.play.grip), update: (i) => i.b1 && wallet.consume() && 'MOVE_X' }, // クレジットがあるときだけ開始
+    MOVE_X:   { update: (i) => { if (!i.b1) return 'WAIT_Z'; target.x = Math.min(lim.x1, target.x + k.speedXZ * i.dt); } },
+    WAIT_Z:   { update: (i) => i.b2 && 'MOVE_Z' },
+    MOVE_Z:   { update: (i) => { if (!i.b2) return 'OPEN'; target.z = Math.max(lim.z0, target.z - k.speedXZ * i.dt); } },
+    OPEN:     { enter: () => setGrip(k.openAngle, CFG.play.grip), update: () => timer > 0.7 && 'DESCEND' },
+    DESCEND:  { enter: () => { target.y = k.minY; },
+                update: () => { const c = clearanceBelow(), y = hub.translation().y;
+                  if (c < k.stopGap || y <= k.minY + 1e-3) { target.y = y; return 'GRAB'; } } },
+    GRAB:     { enter: () => setGrip(k.closeAngle, CFG.play.grip), update: () => timer > 1.0 && 'LIFT' },
+    LIFT:     { enter: () => { target.y = k.topY; }, update: (i) => i.arrived && 'WEAKEN' },
+    // 上昇しきった瞬間に保持力へ落とす ─ いわゆる「確率機」のアーム弱化を物理で再現
+    WEAKEN:   { enter: () => setGrip(k.closeAngle, CFG.play.grip * CFG.play.hold), update: () => timer > 0.5 && 'RETURN' },
+    RETURN:   { enter: () => { target.x = k.home.x; target.z = k.home.z; }, update: (i) => i.arrived && 'RELEASE' },
+    RELEASE:  { enter: () => setGrip(k.openAngle, CFG.play.grip), update: () => timer > 1.2 && 'IDLE' },
+  };
+
+  function go(next) { state = next; timer = 0; S[state].enter?.(); }
+  go('IDLE');
+  return {
+    get state() { return state; },
+    // 物理1ステップごとに呼ぶ（固定刻み）。描画フレームごとではない点が重要
+    tick(input, dt) {
+      timer += dt;
+      const arrived = driveHub(dt);
+      const next = S[state].update({ ...input, dt, arrived });
+      if (next) go(next);
+    },
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §4 SIMULATION LOOP ─ 固定タイムステップ + 状態補間
+//   描画は可変fps、物理は固定 dt。余り時間 acc を持ち越し、
+//   描画時は「前ステップ ↔ 現ステップ」を alpha=acc/dt で補間して滑らかに見せる。
+//   参考: Glenn Fiedler "Fix Your Timestep!"
+// ════════════════════════════════════════════════════════════════════
+function createLoop(phys, ctrl, input) {
+  let acc = 0, steps = 0, score = 0;
+  const stats = { stepsPerFrame: 0, physMs: 0 };
+  function stepOnce() {
+    for (const e of phys.entities) if (e.alive) e.prev = e.curr;   // 1) 前状態を退避
+    ctrl.tick(input, CFG.dt);                                       // 2) 制御（アクチュエータ入力）
+    phys.world.step();                                              // 3) 積分（WASM内）
+    for (const e of phys.entities) if (e.alive && !e.body?.isSleeping()) phys.snapshot(e); // 4) 新状態を取得（眠った剛体は前回のまま）
+    for (const p of phys.prizes) if (p.alive && p.curr.p.y < CFG.winY) { // 5) ゲームルール判定
+      phys.despawn(p); score++; phys.events.push({ type: 'win', name: p.name, score });
+    }
+    steps++;
+  }
+  return {
+    stats, get score() { return score; }, get steps() { return steps; },
+    stepOnce,
+    // frameDt 秒ぶん進めて、描画補間係数 alpha を返す
+    advance(frameDt) {
+      acc += Math.min(frameDt, CFG.dt * CFG.maxSubSteps);  // 長いタブ休止で暴走しない
+      const t0 = performance.now(); let n = 0;
+      while (acc >= CFG.dt) { stepOnce(); acc -= CFG.dt; n++; }
+      stats.stepsPerFrame = n; stats.physMs = performance.now() - t0;
+      return acc / CFG.dt;
+    },
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §5 VIEW ─ Three.js。物理層の Part 記述と snapshot を「読むだけ」
+// ════════════════════════════════════════════════════════════════════
+function createView(el, phys) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  el.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 50);
+  scene.add(new THREE.HemisphereLight(0xfff3f8, 0x8a5a7a, 1.6));
+  // 天井照明: 真上からの平行光。影が景品の真下に落ちるので「アームの真下」が読める
+  //   影カメラ(直交投影)の始点を天井のすぐ下に置き、天井枠やレールが影を落とさないようにする
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(0, CFG.box.h - 0.05, 0); sun.target.position.set(0, 0, 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -1.3, right: 1.3, top: 1.1, bottom: -1.1, near: 0, far: 3 });
+  sun.shadow.bias = -0.0005;
+  scene.add(sun.target);
+  // 補助光（影なし）: 真上光だけだと垂直面が暗くなるので正面から弱く足す
+  const fill = new THREE.DirectionalLight(0xfff0f6, 0.7); fill.position.set(0.5, 1.2, 3); scene.add(fill);
+  scene.add(sun);
+
+  // Part → Mesh。§2 の colliderDesc と同じ分岐（shape 名）で対応を取っている
+  const geo = (p) => {
+    const d = p.dims;
+    return p.shape === 'ball' ? new THREE.SphereGeometry(d[0], 24, 16)
+      : p.shape === 'capsule' ? new THREE.CapsuleGeometry(d[1], d[0] * 2, 6, 14)
+      : p.shape === 'cylinder' ? new THREE.CylinderGeometry(d[1], d[1], d[0] * 2, 24)
+      : p.shape === 'torus' ? new THREE.TorusGeometry(d[0], d[1], 14, 32)      // deco 専用
+      : p.shape === 'cone' ? new THREE.ConeGeometry(d[1], d[0], 16)            // deco 専用
+      : new THREE.BoxGeometry(d[0] * 2, d[1] * 2, d[2] * 2);
+  };
+  const mats = new Map();
+  const mat = (p) => {
+    const key = p.color + (p.glass ? 'g' : '');
+    if (!mats.has(key)) mats.set(key, p.glass
+      ? new THREE.MeshPhysicalMaterial({ color: p.color, transparent: true, opacity: 0.13, roughness: 0.05, depthWrite: false })
+      : new THREE.MeshStandardMaterial({ color: p.color, roughness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.25 : 0.8, metalness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.6 : 0 }));
+    return mats.get(key);
+  };
+  const groups = new Map(); // entity → THREE.Group
+  // ── ぬいぐるみの「皮」: 物理の粗い粒子網(ケージ)に、細かい描画メッシュを埋め込む ──────
+  //   どちらも緯線×経線の格子なので、細かい頂点 (θ,φ) は粗い格子の4頂点の双線形補間で表せる。
+  //   位置 = Σw·粗頂点の現在位置 + 姿勢q·(細かい頂点の静止位置 − Σw·粗頂点の静止位置)
+  //   → 粗いまま物理を軽く保ち、見た目だけ滑らかにする（ケージ変形／埋め込みの定石）
+  function makeSkin(e) {
+    const C = e.mesh, F = plushMesh(e.R0, 12, 24, C.topK, C.bottomK, C.skirt), nF = F.v.length / 3;
+    const vid = (i, j) => (i === 0 ? 0 : i === C.nLat + 1 ? C.S : 1 + (i - 1) * C.nLon + (((j % C.nLon) + C.nLon) % C.nLon));
+    const ids = new Uint16Array(nF * 4), ws = new Float32Array(nF * 4), off = new Float32Array(nF * 3);
+    for (let f = 0; f < nF; f++) {
+      const iF = f === 0 ? 0 : f === F.S ? F.nLat + 1 : 1 + Math.floor((f - 1) / F.nLon), jF = f === 0 || f === F.S ? 0 : (f - 1) % F.nLon;
+      const tc = (iF * (C.nLat + 1)) / (F.nLat + 1), pc = (jF * C.nLon) / F.nLon;
+      const i0 = Math.floor(tc), i1 = Math.min(i0 + 1, C.nLat + 1), a = tc - i0, j0 = Math.floor(pc), b = pc - j0;
+      const q4 = [vid(i0, j0), vid(i0, j0 + 1), vid(i1, j0), vid(i1, j0 + 1)], w4 = [(1 - a) * (1 - b), (1 - a) * b, a * (1 - b), a * b];
+      let ox = F.v[f * 3], oy = F.v[f * 3 + 1], oz = F.v[f * 3 + 2];
+      for (let k = 0; k < 4; k++) { ids[f * 4 + k] = q4[k]; ws[f * 4 + k] = w4[k];
+        ox -= w4[k] * e.rest[q4[k] * 3]; oy -= w4[k] * e.rest[q4[k] * 3 + 1]; oz -= w4[k] * e.rest[q4[k] * 3 + 2]; }
+      off[f * 3] = ox; off[f * 3 + 1] = oy; off[f * 3 + 2] = oz;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nF * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(F.idx, 1));
+    return { geo: g, nF, ids, ws, off };
+  }
+  function updateSkin(sk, P, q) {
+    const out = sk.geo.attributes.position.array;
+    for (let f = 0; f < sk.nF; f++) {
+      let x = 0, y = 0, z = 0;
+      for (let k = 0; k < 4; k++) { const i = sk.ids[f * 4 + k] * 3, w = sk.ws[f * 4 + k]; x += w * P[i]; y += w * P[i + 1]; z += w * P[i + 2]; }
+      const o = Q.rotate(q, { x: sk.off[f * 3], y: sk.off[f * 3 + 1], z: sk.off[f * 3 + 2] });
+      out[f * 3] = x + o.x; out[f * 3 + 1] = y + o.y; out[f * 3 + 2] = z + o.z;
+    }
+    sk.geo.attributes.position.needsUpdate = true;
+    sk.geo.computeVertexNormals(); sk.geo.computeBoundingSphere();
+  }
+  // 軟体の描画: 皮メッシュ＋粒子にピン留めした飾り（目・耳）
+  function ensureSoft(e) {
+    const g = new THREE.Group(), sk = makeSkin(e);
+    const body = new THREE.Mesh(sk.geo, new THREE.MeshPhysicalMaterial({ color: e.color, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: '#fff0e8' }));
+    body.castShadow = body.receiveShadow = true; g.add(body);
+    g.userData = { sk, decos: e.parts.map((p) => { const m = new THREE.Mesh(geo(p), mat(p)); m.castShadow = true; g.add(m); return m; }) };
+    scene.add(g); groups.set(e, g); return g;
+  }
+  const lerpArr = (a, b, t, out) => { for (let i = 0; i < a.length; i++) out[i] = a[i] + (b[i] - a[i]) * t; return out; };
+  function renderSoft(e, t) {
+    const g = groups.get(e) || ensureSoft(e), { sk, decos } = g.userData;
+    const P = t === 1 ? e.curr.pos : lerpArr(e.prev.pos, e.curr.pos, t, sk.tmp || (sk.tmp = new Float32Array(e.curr.pos.length)));
+    const q = Q.slerp(e.prev.q, e.curr.q, t);
+    updateSkin(sk, P, q);
+    e.parts.forEach((p, n) => {
+      const i = p.pin * 3, o = Q.rotate(q, { x: p.at[0] - e.rest[i], y: p.at[1] - e.rest[i + 1], z: p.at[2] - e.rest[i + 2] });
+      decos[n].position.set(P[i] + o.x, P[i + 1] + o.y, P[i + 2] + o.z);
+      const r = p.rot ? Q.mul(q, p.rot) : q; decos[n].quaternion.set(r.x, r.y, r.z, r.w);
+      if (p.scale) decos[n].scale.set(...p.scale);
+    });
+  }
+
+  function ensure(e) {
+    if (groups.has(e)) return groups.get(e);
+    const g = new THREE.Group();
+    for (const p of e.parts) {
+      if (p.hidden) continue;   // 物理プロキシ専用（例: ボールプールの下の平らな床）
+      const m = new THREE.Mesh(geo(p), mat(p));
+      if (p.at) m.position.set(...p.at);
+      if (p.rot) m.quaternion.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
+      if (p.scale) m.scale.set(...p.scale);
+      m.castShadow = !p.glass; m.receiveShadow = true;
+      g.add(m);
+    }
+    scene.add(g); groups.set(e, g); return g;
+  }
+
+  // 物理を持たない筐体の外装は §5a にまとめた。View は返されたハンドルだけ動かす
+  const cab = buildCabinet(scene);
+
+  // ボールプール: 同じ形を数百個 → InstancedMesh で色ごとに1回の描画命令にまとめる。
+  //   Mesh を200個作ると描画命令も200回。インスタンシングなら「形1つ＋行列の配列」を GPU に渡すだけ
+  const pitByColor = Map.groupBy ? Map.groupBy(phys.pit, (b) => b.color) : phys.pit.reduce((m, b) => m.set(b.color, [...(m.get(b.color) || []), b]), new Map());
+  const ballGeo = new THREE.SphereGeometry(CFG.pit?.r ?? 0.1, 16, 12), M4 = new THREE.Matrix4();
+  for (const [color, balls] of pitByColor) {
+    const clear = color === '#eef2f8';
+    const im = new THREE.InstancedMesh(ballGeo, clear
+      ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.05, transmission: 0.6, thickness: 0.05, transparent: true, opacity: 0.75 })
+      : new THREE.MeshStandardMaterial({ color, roughness: 0.25 }), balls.length);
+    balls.forEach((b, i) => im.setMatrixAt(i, M4.makeTranslation(b.x, b.y, b.z)));
+    im.receiveShadow = true; im.castShadow = !clear; scene.add(im);
+  }
+
+  // デバッグ描画: Rapier 自身が持つ形状を線分で受け取る（見た目と物理のズレ確認用）
+  const dbgGeo = new THREE.BufferGeometry();
+  const dbg = new THREE.LineSegments(dbgGeo, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
+  dbg.renderOrder = 9; scene.add(dbg);
+
+  // ── オービットカメラ: 注視点まわりの球面座標 (yaw, pitch, 距離) ─────────
+  //   入力は「目標値」だけを書き換え、毎フレーム現在値を指数的に近づける（smooth damp）
+  //   ことで、ドラッグ・プリセット切替・キー操作を同じ1本の経路で滑らかに扱える。
+  // 注視点と画角の基準は筐体寸法から導く（機種が変わっても全体が収まる）
+  const TOP = CFG.box.h + 0.56, BOT = -0.7;
+  const look = { x: 0, y: (TOP + BOT) / 2, z: 0.1 };
+  const cam = { yaw: 0.06, pitch: 0.29, zoom: 1, fit: 4 };   // 現在値
+  const goal = { yaw: 0.06, pitch: 0.29, zoom: 1 };           // 目標値
+  const YAW_MAX = 1.95, PITCH = [0.02, 1.35], ZOOM = [0.55, 1.6]; // 背面(不透明の壁)には回り込ませない
+  const clampV = (v, [a, b]) => Math.max(a, Math.min(b, v));
+  function orbit(dYaw, dPitch, kZoom = 1) {
+    goal.yaw = clampV(goal.yaw + dYaw, [-YAW_MAX, YAW_MAX]);
+    goal.pitch = clampV(goal.pitch + dPitch, PITCH);
+    goal.zoom = clampV(goal.zoom * kZoom, ZOOM);
+  }
+  // Pointer Events で マウス・ペン・タッチを統一。2本指ならピンチ距離の比でズーム
+  const cv = renderer.domElement, ptrs = new Map();
+  let pinch = 0;
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+  cv.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId); if (!p) return;
+    if (ptrs.size === 1) orbit(-(e.clientX - p.x) * 0.008, (e.clientY - p.y) * 0.006);
+    p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) orbit(0, 0, pinch / d); pinch = d;
+    }
+  });
+  const up = (e) => { ptrs.delete(e.pointerId); pinch = 0; };
+  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, up);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); orbit(0, 0, Math.exp(e.deltaY * 0.001)); }, { passive: false });
+  const PRESETS = { front: [0.06, 0.29, 1], right: [Math.PI / 2, 0.22, 1.15], left: [-Math.PI / 2, 0.22, 1.15], diag: [0.62, 0.42, 1.1], top: [0, 1.3, 1] };
+
+  function updateCamera(dt) {
+    const k = 1 - Math.exp(-dt * 10);  // フレームレートに依存しない減衰係数
+    for (const key of ['yaw', 'pitch', 'zoom']) cam[key] += (goal[key] - cam[key]) * k;
+    const r = cam.fit * cam.zoom, cp = Math.cos(cam.pitch);
+    camera.position.set(look.x + r * Math.sin(cam.yaw) * cp, look.y + r * Math.sin(cam.pitch), look.z + r * Math.cos(cam.yaw) * cp);
+    camera.lookAt(look.x, look.y, look.z);
+  }
+  function resize() {
+    const w = el.clientWidth, h = el.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    // 縦横どちらの制約で決まるかを計算して筐体全体（高さ約3.3m × 幅2.5m）を収める
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    cam.fit = Math.max((TOP - BOT) / 2 / tanHalf, (CFG.box.hx + 0.5) / (tanHalf * camera.aspect)) + CFG.box.hz + 0.2; // 手前面までの奥行きぶん引く
+    camera.updateProjectionMatrix();
+  }
+  const ro = new ResizeObserver(resize); ro.observe(el); resize();
+
+  return {
+    setButtons: (...a) => cab.setButtons(...a),
+    // 機種切替時の後片付け。GPU資源(WebGLコンテキスト)は明示的に解放しないと溜まっていく
+    dispose() { ro.disconnect(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); },
+    orbit, preset(name) { [goal.yaw, goal.pitch, goal.zoom] = PRESETS[name]; },
+    // alpha: 補間係数。interp=false なら最新状態をそのまま表示
+    render(alpha, { interp, debug }, frameDt) {
+      updateCamera(frameDt);
+      for (const e of phys.entities) {
+        if (!e.alive) { const g = groups.get(e); if (g) { scene.remove(g); groups.delete(e); } continue; }
+        if (e.role === 'machine' && groups.has(e)) continue; // 固定物は1回置けば十分
+        const t = interp ? alpha : 1;
+        if (e.soft) { renderSoft(e, t); continue; }
+        const g = ensure(e);
+        const p = V.lerp(e.prev.p, e.curr.p, t), q = Q.slerp(e.prev.q, e.curr.q, t);
+        g.position.set(p.x, p.y, p.z); g.quaternion.set(q.x, q.y, q.z, q.w);
+      }
+      cab.update(groups.get(phys.claw.hub).position, performance.now() / 1000);
+      dbg.visible = debug;
+      if (debug) {
+        const { vertices, colors } = phys.world.debugRender();
+        dbgGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+        dbgGeo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+      }
+      renderer.render(scene, camera);
+    },
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §5a CABINET ─ 筐体の外装（物理なし・描画専用）
+//   当たり判定に関わるもの（床・壁・ガード）は §2、関わらないもの（看板・柱・
+//   操作盤・景品口の扉）はここ。「その形は物理に影響するか？」で置き場所を決める。
+//   ちらつき(Zファイティング)対策: 面が同一平面で重ならないよう、必ず数mmずらす。
+// ════════════════════════════════════════════════════════════════════
+function canvasTex(w, h, draw) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const paint = () => { draw(cv.getContext('2d'), w, h); tex.needsUpdate = true; };
+  paint(); document.fonts?.ready.then(paint);   // Webフォント読込後に描き直す
+  return tex;
+}
+function buildCabinet(scene) {
+  const { hx, hz, h, wall: w } = CFG.box, c = CFG.chute;
+  const OX = hx + 2 * w, OZ = hz + 2 * w;       // ガラス外面
+  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.35, ...o });
+  const pinkM = std(CFG.theme.body, { roughness: 0.25, metalness: 0.1 }), chromeM = std('#e6e9ef', { metalness: 0.9, roughness: 0.18 });
+  const darkM = std('#2a1438', { roughness: 0.9 });
+  const add = (geo, mat, x, y, z, o = {}) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+    if (o.rx) m.rotation.x = o.rx; m.castShadow = o.shadow ?? false; m.receiveShadow = true;
+    scene.add(m); return m;
+  };
+  const B = (sx, sy, sz) => new THREE.BoxGeometry(sx, sy, sz);
+  const font = (px) => `900 ${px}px "Dela Gothic One","M PLUS Rounded 1c",sans-serif`;
+
+  // 背景: 'shelves' は実機写真のような「奥のガラス越しの陳列棚」、それ以外は深海パネル
+  if (CFG.theme.backdrop === 'shelves') buildShelves(); else buildSea();
+  function buildShelves() {
+    const zb = -hz + CFG.box.shelf, depth = CFG.box.shelf;
+    add(new THREE.PlaneGeometry(2 * hx, h), std('#fbfbfd', { roughness: 0.6 }), 0, h / 2, -hz + 0.003);   // 白い背板
+    const acryl = new THREE.MeshPhysicalMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.35, roughness: 0.05 });
+    // 陳列用ぬいぐるみ: 景品と同じ plushMesh を細かく作るだけ（物理なし）。列ごとに色をそろえる＝実機の並べ方
+    const R = depth * 0.47, cols = ['#d8442f', '#f2c12e', '#f3a0b4', '#f3f0ea', '#f3f0ea', '#f3a0b4', '#d8442f'];
+    const pm = plushMesh(R, 12, 24, 0.85, 0.55, 0.02), pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.BufferAttribute(pm.v, 3)); pg.setIndex(new THREE.BufferAttribute(pm.idx, 1)); pg.computeVertexNormals();
+    const eyeG = new THREE.SphereGeometry(R * 0.08, 8, 6), earG = new THREE.SphereGeometry(R * 0.28, 10, 8), eyeM = std('#1b1530');
+    const n = Math.floor((2 * hx) / (2 * R * 1.08)), rowH = R * 1.4 + 0.06;
+    for (let row = 0; row < 4 && row * rowH + R * 1.4 < h - 0.25; row++) {
+      const y = row * rowH;
+      if (row > 0) add(B(2 * hx, 0.02, depth - 0.04), acryl, 0, y - 0.012, -hz + depth / 2);   // 棚板（アクリル）
+      for (let i = 0; i < n; i++) {
+        const g = new THREE.Group(), color = cols[i % cols.length];
+        g.add(new THREE.Mesh(pg, new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: '#fff0e8' })));
+        for (const sx of [-1, 1]) {
+          const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.24, R * 0.92); g.add(eye);
+          const ear = new THREE.Mesh(earG, g.children[0].material); ear.position.set(sx * R * 0.63, R * 0.69, 0);
+          ear.scale.set(0.8, 0.55, 0.6); ear.rotation.z = -sx * 0.75; g.add(ear);
+        }
+        g.position.set(-n * R * 1.08 + R * 1.08 * (2 * i + 1), y + R * 0.55, zb - depth / 2 + (row % 2 ? 0.02 : -0.02));
+        g.rotation.y = ((i * 37 + row * 11) % 7 - 3) * 0.05;  // ほんの少し向きを散らす
+        g.children.forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+        scene.add(g);
+      }
+    }
+  }
+  function buildSea() {
+  // 背景パネル: 深海（メンダコの住処）。壁の内面から 3mm 手前に貼る
+  const sea = canvasTex(1024, 1024, (g, W, H) => {
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#3d8fd6'); gr.addColorStop(0.55, '#14407e'); gr.addColorStop(1, '#0a1c46');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.12; g.fillStyle = '#fff';
+    for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(120 + i * 160, 0); g.lineTo(60 + i * 170, H * 0.8); g.lineTo(140 + i * 170, H * 0.8); g.lineTo(190 + i * 160, 0); g.fill(); }
+    g.globalAlpha = 0.5; g.strokeStyle = '#cfefff'; g.lineWidth = 4;
+    for (let i = 0; i < 26; i++) { g.beginPath(); g.arc((i * 397) % W, (i * 263) % (H * 0.85), 6 + (i % 5) * 5, 0, 7); g.stroke(); }
+    g.globalAlpha = 1; g.fillStyle = '#f2d08a';
+    g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 32) g.lineTo(x, H * 0.9 - Math.sin(x / 90) * 22); g.lineTo(W, H); g.fill();
+  });
+  add(new THREE.PlaneGeometry(2 * hx, h), new THREE.MeshStandardMaterial({ map: sea, roughness: 0.9 }), 0, h / 2, -hz + 0.003);
+  }
+
+  // 景品落とし口の穴: 床や壁の面と重ならないよう 4mm 内側に縮め、上面は BackSide で自然に消す
+  const e = 0.004;
+  add(B(c.x1 - c.x0 - 2 * e, 0.5, c.z1 - c.z0 - 2 * e), std('#1a0c24', { side: THREE.BackSide }), (c.x0 + c.x1) / 2, -0.25 - e, (c.z0 + c.z1) / 2);
+
+  // 下部キャビネット（床の下〜足元）と前面のクロームライン
+  const BY0 = -0.7, BY1 = -0.11;
+  add(B(2 * OX + 0.12, BY1 - BY0, 2 * OZ + 0.06), pinkM, 0, (BY0 + BY1) / 2, 0);
+  add(B(2 * OX + 0.14, 0.035, 0.02), chromeM, 0, BY1 - 0.02, OZ + 0.045);
+  // 景品取り出し口の扉（前面・左）
+  const doorX = (c.x0 + c.x1) / 2;
+  add(B(0.44, 0.3, 0.02), chromeM, doorX, -0.42, OZ + 0.04);
+  add(B(0.38, 0.24, 0.02), darkM, doorX, -0.42, OZ + 0.046);
+  add(B(0.36, 0.1, 0.012), new THREE.MeshPhysicalMaterial({ color: '#ffd6e6', transparent: true, opacity: 0.55, roughness: 0.1 }), doorX, -0.36, OZ + 0.06);
+  const lbl = (text, bg, fg) => canvasTex(256, 64, (g, W, H) => { g.fillStyle = bg; g.fillRect(0, 0, W, H); g.fillStyle = fg; g.font = font(34); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, H / 2 + 2); });
+  add(new THREE.PlaneGeometry(0.3, 0.075), new THREE.MeshBasicMaterial({ map: lbl('取り出し口', '#2a1438', '#ffd23f') }), doorX, -0.24, OZ + 0.051);
+  // コイン投入部（前面・右）
+  add(B(0.24, 0.3, 0.02), chromeM, 0.78, -0.4, OZ + 0.04);
+  add(B(0.025, 0.1, 0.01), darkM, 0.74, -0.38, OZ + 0.052);
+  const coinLamp = add(new THREE.CircleGeometry(0.03, 20), new THREE.MeshStandardMaterial({ color: '#ff3b3b', emissive: '#ff2020', emissiveIntensity: 0.4 }), 0.82, -0.38, OZ + 0.052);
+  add(new THREE.PlaneGeometry(0.2, 0.05), new THREE.MeshBasicMaterial({ map: lbl('100円', '#e6e9ef', '#2a1438') }), 0.78, -0.5, OZ + 0.051);
+
+  // 操作盤: 手前に張り出した傾斜台。ボタンは HTML 側の押下状態をミラー表示する
+  const deck = new THREE.Group(); deck.position.set(0.15, -0.14, OZ + 0.16); deck.rotation.x = 0.28; scene.add(deck);
+  const deckTop = new THREE.Mesh(B(1.1, 0.06, 0.32), std('#1b1530', { roughness: 0.4 })); deck.add(deckTop);
+  const deckRim = new THREE.Mesh(B(1.14, 0.02, 0.34), chromeM); deckRim.position.y = -0.035; deck.add(deckRim);
+  const mkBtn = (x, color) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 10, 32), chromeM); ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.035, 0);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.068, 0.04, 28), std(color, { emissive: color, emissiveIntensity: 0.1, roughness: 0.2 }));
+    cap.position.set(x, 0.045, 0); deck.add(ring, cap); return cap;
+  };
+  const btn1 = mkBtn(-0.18, '#2b8cff'), btn2 = mkBtn(0.18, '#ffb020');
+
+  // 柱（四隅）とガラス枠のクローム
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+    add(new THREE.CylinderGeometry(0.05, 0.05, h + 0.12, 20), sz > 0 ? chromeM : pinkM, sx * (OX + 0.01), h / 2 - 0.05, sz * (OZ + 0.01));
+  add(B(2 * OX + 0.1, 0.04, 0.04), chromeM, 0, 0.0, OZ + 0.03);
+
+  // 天井の発光パネル（MeshBasicMaterial は照明計算をしない＝常に明るい）
+  add(B(2 * hx - 0.2, 0.02, 2 * hz - 0.2), new THREE.MeshBasicMaterial({ color: '#fffbe8' }), 0, h - 0.01, 0);
+
+  // 看板（マーキー）＋電球。電球は2系統のマテリアルを交互に光らせて"チェイス"させる
+  const MY0 = h + 0.02, MY1 = h + 0.56;
+  add(B(2 * OX + 0.16, MY1 - MY0, 2 * OZ + 0.1), pinkM, 0, (MY0 + MY1) / 2, 0);
+  const sign = canvasTex(1024, 220, (g, W, H) => {
+    g.fillStyle = CFG.theme.accent ?? CFG.theme.body; g.fillRect(0, 0, W, H);
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#ffffff55'); gr.addColorStop(1, '#00000044');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.font = font(118); g.lineWidth = 18; g.strokeStyle = '#5a0f33'; g.strokeText(CFG.theme.title, W / 2, H * 0.44);
+    g.fillStyle = '#fff6c9'; g.fillText(CFG.theme.title, W / 2, H * 0.44);
+    g.font = font(34); g.fillStyle = '#ffd23f'; g.fillText(CFG.theme.sub, W / 2, H * 0.86);
+  });
+  const SW = 2 * OX - 0.1, SH = MY1 - MY0 - 0.12;
+  add(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: sign }), 0, (MY0 + MY1) / 2, OZ + 0.052);
+  const bulbA = std('#fff2a8', { emissive: '#ffd23f' }), bulbB = bulbA.clone();
+  const bulbGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  for (let i = 0, n = 22; i < n; i++) for (const y of [MY0 + 0.035, MY1 - 0.035])
+    add(bulbGeo, i % 2 ? bulbA : bulbB, -SW / 2 + (i + 0.5) * (SW / n), y, OZ + 0.065);
+
+  // レール: 天井直下。X レールはハブの z に、Z レールはハブの x に追従（＝実機のガントリー）
+  const railY = h - 0.09, railM = std('#9aa1ab', { metalness: 0.7, roughness: 0.3 });
+  const railX = add(B(2 * hx, 0.035, 0.035), railM, 0, railY, 0, { shadow: true });
+  const railZ = add(B(0.045, 0.045, 2 * hz), railM, 0, railY + 0.04, 0, { shadow: true });
+  const carriage = add(B(0.14, 0.07, 0.14), std('#c9ced6', { metalness: 0.6 }), 0, railY - 0.04, 0, { shadow: true });
+  // ワイヤー: 高さ1の円柱を毎フレーム y 方向にスケール（ジオメトリ再生成は不要）
+  const wire = add(new THREE.CylinderGeometry(0.008, 0.008, 1, 8), railM, 0, 0, 0, { shadow: true });
+
+  return {
+    update(hp, t) {
+      railX.position.z = hp.z; railZ.position.x = hp.x; carriage.position.set(hp.x, railY - 0.04, hp.z);
+      const top = railY - 0.075, bot = hp.y + CFG.claw.hubHalfH;
+      wire.scale.y = Math.max(0.01, top - bot); wire.position.set(hp.x, (top + bot) / 2, hp.z);
+      const on = Math.floor(t * 3) % 2;  // 1秒に3回切り替え
+      bulbA.emissiveIntensity = on ? 1.6 : 0.15; bulbB.emissiveIntensity = on ? 0.15 : 1.6;
+    },
+    // down: 押下中, lit: 押せる状態（光る）
+    setButtons(d1, d2, l1, l2, coin) {
+      btn1.position.y = d1 ? 0.03 : 0.045; btn2.position.y = d2 ? 0.03 : 0.045;
+      btn1.material.emissiveIntensity = l1 ? 0.9 : 0.05; btn2.material.emissiveIntensity = l2 ? 0.9 : 0.05;
+      coinLamp.material.emissiveIntensity = coin ? 1.5 : 0.3;
+    },
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §6 INPUT ─ キーボードとタッチを同じ { b1, b2 } に正規化する
+//   FSM は入力デバイスを知らない。「押されているか」だけを見る。
+// ════════════════════════════════════════════════════════════════════
+function createInput(btn1, btn2) {
+  const input = { b1: false, b2: false };
+  const bind = (el, key) => {
+    const set = (v) => (ev) => { if (v && el.disabled) return; input[key] = v; el.classList.toggle('down', v);
+      if (v) el.setPointerCapture?.(ev.pointerId); ev.preventDefault(); };
+    el.addEventListener('pointerdown', set(true));
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, set(false));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  };
+  bind(btn1, 'b1'); bind(btn2, 'b2');
+  const keys = { ArrowRight: 'b1', Digit1: 'b1', ArrowUp: 'b2', Digit2: 'b2' };
+  addEventListener('keydown', (e) => { const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
+  addEventListener('keyup', (e) => { const k = keys[e.code]; if (k) input[k] = false; });
+  addEventListener('blur', () => { input.b1 = input.b2 = false; }); // 押しっぱなしのまま離脱対策
+  return input;
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §7 UI ─ DOM との配線。物理パラメータはここで CFG を書き換えるだけ
+// ════════════════════════════════════════════════════════════════════
+const $ = (id) => document.getElementById(id);
+const STATE_JA = { IDLE: '① を押してね', MOVE_X: '横に移動中', WAIT_Z: '② を押してね', MOVE_Z: '奥に移動中', OPEN: 'アームを開く',
+  DESCEND: '降下（レイキャスト監視）', GRAB: '掴む（モーター閉）', LIFT: '上昇', WEAKEN: '保持力へ低下', RETURN: '取り出し口へ', RELEASE: '放す' };
+// ctx は機種切替で中身(phys/loop/ctrl/view)が差し替わる入れ物。UI は常に ctx 経由で参照し、
+// イベントリスナーは一度だけ登録する（切替のたびに登録すると多重発火する）
+function bindUI(ctx, ui, wallet, input) {
+  const sliders = [];
+  const slider = (id, get, set, fmt, max) => {
+    const el = $(id), out = $(id + 'O');
+    const upd = () => { set(+el.value); out.textContent = fmt(+el.value); };
+    el.addEventListener('input', upd);
+    sliders.push(() => { if (max) el.max = max(); el.value = get(); upd(); });  // CFG → UI の同期
+  };
+  slider('grip', () => CFG.play.grip, (v) => { CFG.play.grip = v; }, (v) => v.toFixed(1) + ' N·m', () => CFG.play.gripMax);
+  slider('hold', () => CFG.play.hold, (v) => { CFG.play.hold = v; }, (v) => Math.round(v * 100) + '%');
+  slider('fric', () => CFG.play.friction, (v) => { CFG.play.friction = v; ctx.phys.setFriction(v); }, (v) => v.toFixed(2));
+  slider('ts', () => ui.timeScale, (v) => { ui.timeScale = v; }, (v) => '×' + v.toFixed(2));
+  $('dbg').addEventListener('change', (e) => { ui.debug = e.target.checked; });
+  $('interp').addEventListener('change', (e) => { ui.interp = e.target.checked; });
+  $('reset').addEventListener('click', () => shutter('景品補充中…', () => { ui.seed = (Math.random() * 1e6) | 0; ctx.phys.reset(ui.seed); }));
+  // ── お金: 投入はアニメーションだけ UI の責務。残高の増減は wallet（§3a）が決める
+  const yen = (v) => '¥' + v.toLocaleString();
+  let gets = 0;
+  function insertCoin(from) {
+    if (!wallet.insert()) return;
+    const a = from.getBoundingClientRect(), b = $('slot').getBoundingClientRect();
+    const c = document.createElement('div'); c.className = 'fly';
+    c.style.left = a.left + a.width / 2 - 14 + 'px'; c.style.top = a.top + a.height / 2 - 14 + 'px';
+    document.body.append(c);
+    requestAnimationFrame(() => { c.style.transform = `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2}px) scale(.5)`; c.style.opacity = '0.2'; });
+    setTimeout(() => c.remove(), 500);
+    $('led').classList.remove('flash'); void $('led').offsetWidth; $('led').classList.add('flash'); // アニメ再始動の定石
+  }
+  $('coin').addEventListener('click', () => insertCoin($('coin')));
+  $('slot').addEventListener('click', () => insertCoin($('coin')));
+  addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) insertCoin($('coin')); });
+  $('refill').addEventListener('click', () => { wallet.refill(); gets = 0; });
+  let toastT;
+  return { sync: () => sliders.forEach((f) => f()), hud: function updateHud(fps) {
+    const { ctrl, loop, phys, view } = ctx;
+    const s = ctrl.state;
+    $('mState').textContent = s;
+    $('b1').disabled = !((s === 'IDLE' && wallet.credits > 0) || s === 'MOVE_X');
+    $('b2').disabled = !(s === 'WAIT_Z' || s === 'MOVE_Z');
+    $('credit').textContent = wallet.credits;
+    $('cash').textContent = yen(wallet.cash); $('spent').textContent = yen(wallet.spent);
+    $('score').textContent = gets; $('per').textContent = gets ? yen(Math.round(wallet.spent / gets)) : '—';
+    $('coin').disabled = $('slot').disabled = wallet.cash < CFG.money.price;
+    $('broke').hidden = !(wallet.broke && s === 'IDLE');
+    document.querySelectorAll('#machines button').forEach((b) => { b.disabled = s !== 'IDLE'; });
+    $('brokeSum').textContent = `GET ${gets}個 ／ 使った ${yen(wallet.spent)}`;
+    view.setButtons(input.b1, input.b2, !$('b1').disabled, !$('b2').disabled, wallet.credits > 0);
+    $('mFps').textContent = fps.toFixed(0) + ' fps';
+    $('mSteps').textContent = loop.stats.stepsPerFrame;
+    $('mMs').textContent = loop.stats.physMs.toFixed(2) + ' ms';
+    $('mTotal').textContent = loop.steps.toLocaleString();
+    $('mBodies').textContent = phys.world.bodies.len();
+    $('mSeed').textContent = ui.seed;
+    for (const ev of phys.events.splice(0)) if (ev.type === 'win') {
+      gets++;
+      $('toast').textContent = ev.name + ' GET!'; $('toast').classList.add('on');
+      clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 1600);
+    }
+  } };
+}
+
+// シャッター: 重い同期処理（settle や機種の組み直し）の前に必ず一度描画させてから実行する。
+//   requestAnimationFrame ×2 で「シャッターが画面に出た後」を保証する定石。
+function shutter(msg, work) {
+  const el = $('load'); el.textContent = msg; el.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    try { work(); el.hidden = true; } catch (err) { el.textContent = '失敗しました: ' + err.message; console.error(err); }
+  }));
+}
+
+// ════════════════════════════════════════════════════════════════════
+// §8 BOOT ─ WASM 初期化 → 各層を組み立てて requestAnimationFrame で回す
+// ════════════════════════════════════════════════════════════════════
+{
+  $('srcView').textContent = $('app').textContent;
+  // 整備パネル（引き出し）の開閉。開いている間は背景をスクリムで覆い、Esc / M / × で閉じる
+  const setDrawer = (open) => {
+    $('drawer').classList.toggle('open', open); $('drawer').setAttribute('aria-hidden', !open);
+    $('scrim').hidden = !open; $('gear').setAttribute('aria-expanded', open);
+    if (open) $('close').focus();
+  };
+  $('gear').addEventListener('click', () => setDrawer(true));
+  $('close').addEventListener('click', () => setDrawer(false));
+  $('scrim').addEventListener('click', () => setDrawer(false));
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') setDrawer(false);
+    if (e.code === 'KeyM' && !e.target.closest?.('input')) setDrawer(!$('drawer').classList.contains('open'));
+  });
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('app').textContent); $('copyMsg').textContent = 'コピーしました'; }
+    catch { $('copyMsg').textContent = 'コピーできませんでした。選択してコピーしてください'; }
+  });
+  $('layers').innerHTML = [
+    ['§0', 'CONFIG', '寸法・物理定数・衝突グループと「機種」定義。', '機種は CFG への差分データ。deepMerge で適用するだけ'],
+    ['§1', 'MATH', 'ベクトル/クォータニオンと決定論的乱数。', 'Q.fromTo でカプセルを線分方向へ向ける'],
+    ['§2', 'PHYSICS', 'Part記述から剛体・コライダー・ジョイントを生成。', '開店前に裏で settle し、景品の落下をプレイヤーに見せない'],
+    ['§3a', 'WALLET', '財布→クレジット→プレイのお金ルール。', '物理と無関係な純粋ロジックなので単体テストが容易'],
+    ['§3', 'CLAW FSM', '状態表 {enter, update} によるクレーン制御。', 'アームの強さ = setMotorMaxForce のトルク上限'],
+    ['§4', 'LOOP', '固定タイムステップと補間係数 alpha。', '描画fpsが変わっても物理結果は同一'],
+    ['§5', 'VIEW', 'Three.js 描画・オービットカメラ・インスタンシング。', 'ボールプール数百個は InstancedMesh で色ごとに1回の描画'],
+    ['§5a', 'CABINET', '看板・柱・操作盤など物理を持たない外装。', '同一平面の重なりを数mmずらしてZファイティングを防ぐ'],
+    ['§6〜8', 'INPUT / UI / BOOT', '入力正規化、DOM配線、起動。', 'View は snapshot を読むだけで物理へ書き込まない'],
+  ].map(([n, t, d, x]) => `<div class="layer"><h3><code>${n}</code>${t}</h3><p>${d}</p><p class="ex">${x}</p></div>`).join('');
+
+  try {
+    await RAPIER.init();                        // base64 内蔵の .wasm をインスタンス化
+    const ui = { timeScale: 1, debug: false, interp: true, seed: 7, machine: 'big' };
+    const input = createInput($('b1'), $('b2'));
+    const wallet = createWallet();              // 財布は機種をまたいで持ち歩く
+    const ctx = {};
+    const { hud, sync } = bindUI(ctx, ui, wallet, input);
+
+    // 機種の組み立て: CFG 差し替え → 物理(＋裏で settle) → 制御 → ループ → 描画
+    function build(id) {
+      if (ctx.view) { ctx.view.dispose(); ctx.phys.world.free(); }   // WASM側のメモリも明示解放
+      applyMachine(id); ui.machine = id;
+      ctx.phys = createPhysics(RAPIER, ui.seed);
+      ctx.ctrl = createClaw(ctx.phys, wallet);
+      ctx.loop = createLoop(ctx.phys, ctx.ctrl, input);
+      ctx.view = createView($('view'), ctx.phys);
+      document.querySelector('.machine').style.setProperty('--cab', CFG.theme.body);
+      document.querySelectorAll('#machines button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === id));
+      sync();
+    }
+    $('machines').innerHTML = Object.entries(MACHINES).map(([id, m]) =>
+      `<button data-m="${id}" aria-pressed="false" title="${m.desc}">${m.name}</button>`).join('');
+    $('machines').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || b.dataset.m === ui.machine) return;
+      if (ctx.ctrl.state !== 'IDLE') return;    // プレイ中は台を移らない
+      shutter('台を準備中…', () => build(b.dataset.m));
+    });
+    document.querySelectorAll('#cams button').forEach((b) => b.addEventListener('click', () => ctx.view.preset(b.dataset.cam)));
+    addEventListener('keydown', (e) => { if (e.code === 'KeyA') ctx.view.orbit(-0.12, 0); if (e.code === 'KeyD') ctx.view.orbit(0.12, 0); });
+
+    $('load').textContent = '開店準備中…';
+    build(ui.machine);                          // settle 済みの状態から見せる
+    $('load').hidden = true;
+    let last = performance.now(), fps = 60;
+    const frame = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.25); last = now;
+      fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+      const alpha = ctx.loop.advance(dt * ui.timeScale);
+      ctx.view.render(alpha, ui, dt);
+      hud(fps);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  } catch (err) {
+    $('load').hidden = false;
+    $('load').textContent = '起動に失敗しました: ' + err.message;
+    console.error(err);
+  }
+}
+</script>
+</body>
+</html>

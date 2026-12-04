@@ -1,0 +1,17 @@
+{
+  "name": "ufo-catcher-physics-lab",
+  "private": true,
+  "type": "module",
+  "description": "Rapier(WASM)とThree.jsで作るUFOキャッチャー物理シミュレータ（学習用）",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/idle-test.mjs big && node test/grab-test.mjs big 4",
+    "test:grab": "node test/grab-test.mjs",
+    "test:idle": "node test/idle-test.mjs",
+    "serve": "pnpm dlx serve ."
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "three": "0.170.0"
+  }
+}
