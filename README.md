@@ -1,5 +1,7 @@
 # UFOキャッチャー物理ラボ
 
+▶ **遊ぶ: https://k-ohki.github.io/ufo/**
+
 Rust 製の物理エンジン [Rapier](https://rapier.rs/)（WebAssembly 版）と [Three.js](https://threejs.org/) で動く、UFOキャッチャーのシミュレータです。
 上級者がコードを読んで学べるように、層ごとに分けて解説コメントを付けています。
 
@@ -54,7 +56,3 @@ pnpm test:grab big 12 12 0.5   # 機種・試行数・掴む力・保持率を�
 
 ライブラリは CDN（jsdelivr）から読み込むため、`index.html` は依存なしで動きます。
 `node_modules` はテスト（Node.js で sim.js を動かす）にだけ使います。
-
-## 公開
-
-`index.html` 1枚で完結しているので、GitHub Pages（Settings → Pages → Branch: `main` / root）でそのまま公開できます。
