@@ -1,6 +1,6 @@
 # UFOキャッチャー物理ラボ
 
-▶ **遊ぶ: https://k-ohki.github.io/ufo/**
+▶ **遊ぶ: https://k-ohki.github.io/UFO/**
 
 Rust 製の物理エンジン [Rapier](https://rapier.rs/)（WebAssembly 版）と [Three.js](https://threejs.org/) で動く、UFOキャッチャーのシミュレータです。
 上級者がコードを読んで学べるように、層ごとに分けて解説コメントを付けています。
