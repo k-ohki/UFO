@@ -64,7 +64,23 @@ const MACHINES = {
       theme: { body: '#ecebf0', accent: '#ef6fa0', floor: '#f7f7f5', title: 'MENDAKO BIG', sub: '超BIG ぬいぐるみ', backdrop: 'shelves' },
     },
   },
-  std: { name: 'スタンダード', desc: '小さめの景品がいろいろ', cfg: {} },
+  // 景品を標準の2倍に。筐体・取り出し口・アームも約2倍にし、景品は1種類1個ずつ（面積が4倍になるため）
+  std: {
+    name: 'スタンダード', desc: '大きめの景品がいろいろ',
+    cfg: {
+      box: { hx: 1.4, hz: 1.1, h: 2.6 },
+      chute: { x0: -1.4, x1: -0.62, z0: 0.32, z1: 1.1, rim: 0.2 },
+      claw: {
+        home: { x: -1.01, z: 0.71 }, topY: 2.15, minY: 0.84,
+        hubR: 0.2, hubHalfH: 0.12, pivotR: 0.17, fingerR: 0.036, fingerDensity: 150,
+        fingerPath: [[0, 0], [0.1, -0.5], [-0.06, -0.68]],    // 既定の2倍
+        motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
+      },
+      play: { grip: 8, gripMax: 16, hold: 0.6, friction: 0.9 },
+      prize: { density: 20 },
+      lineup: BASE_CFG.lineup.map((l) => ({ ...l, n: 1, scale: 2 })),
+    },
+  },
 };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 function deepMerge(dst, src) {

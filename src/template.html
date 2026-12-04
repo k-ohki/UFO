@@ -235,7 +235,7 @@ function createView(el, phys) {
   sun.position.set(0, CFG.box.h - 0.05, 0); sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -1.3, right: 1.3, top: 1.1, bottom: -1.1, near: 0, far: 3 });
+  Object.assign(sun.shadow.camera, { left: -CFG.box.hx - 0.1, right: CFG.box.hx + 0.1, top: CFG.box.hz + 0.1, bottom: -CFG.box.hz - 0.1, near: 0, far: CFG.box.h + 0.2 });  // 筐体寸法に合わせる
   sun.shadow.bias = -0.0005;
   scene.add(sun.target);
   // 補助光（影なし）: 真上光だけだと垂直面が暗くなるので正面から弱く足す
