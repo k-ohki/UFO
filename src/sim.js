@@ -50,13 +50,16 @@ const MACHINES = {
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
       play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
-      prize: { density: 12 }, layout: 'pile', pileLayers: 2,
+      prize: { density: 12, pick: 5 }, layout: 'pile', pileLayers: 2,
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
+        // face: 1匹ずつの顔の個性（省略した値はカタログの既定値）
         { kind: 'メンダコ', n: 1, scale: 3, color: '#d8442f', name: 'メンダコ(あか)', upright: true },
-        { kind: 'メンダコ', n: 1, scale: 3, color: '#f2c12e', name: 'メンダコ(きいろ)', upright: true },
-        { kind: 'メンダコ', n: 1, scale: 3, color: '#f3a0b4', name: 'メンダコ(ピンク)', upright: true },
-        { kind: 'メンダコ', n: 2, scale: 3, color: '#f3f0ea', name: 'メンダコ(しろ)', upright: true },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#f2c12e', name: 'メンダコ(きいろ)', upright: true, face: { gap: 0.064, eyeY: 0.065, earTilt: 1.0 } },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#f3a0b4', name: 'メンダコ(ピンク)', upright: true, face: { gap: 0.036, eyeY: 0.04, cheek: '#e8607e' } },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#f3f0ea', name: 'メンダコ(しろ)', upright: true, face: { eyeR: 0.016, earR: 0.05 } },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#8fd0ec', name: 'メンダコ(みずいろ)', upright: true, face: { eyeY: 0.035, eyeScale: [1.4, 0.4, 1], cheek: '#f49ac1' } },
+        { kind: 'メンダコ', n: 1, scale: 3, color: '#a98ad8', name: 'メンダコ(むらさき)', upright: true, face: { eyeY: 0.08, gap: 0.045, eyeR: 0.009, earTilt: 0.45 } },
       ],
       theme: { body: '#ecebf0', accent: '#ef6fa0', floor: '#f7f7f5', title: 'MENDAKO BIG', sub: '超BIG ぬいぐるみ', backdrop: 'shelves' },
     },
@@ -256,7 +259,7 @@ function createPhysics(R, seed = 1) {
       .setMass(mass).setLinearDamping(1.5).setParticleRadius(0.012) // 粒子の厚み(既定は大きめで床から浮く)
       .setSurfaceCollider(R.ColliderDesc.ball(0.01).setFriction(CFG.play.friction).setRestitution(0).setCollisionGroups(GROUPS.prize));
     const soft = world.createSoftBody(desc);
-    const parts = t.parts.map(([shape, dims, at, o = {}]) => ({ shape, dims: dims.map((d) => d * k), at: at.map((a) => a * k), color: l.color ?? t.color, ...o }));
+    const parts = (t.face ? t.face(l.face) : t.parts).map(([shape, dims, at, o = {}]) => ({ shape, dims: dims.map((d) => d * k), at: at.map((a) => a * k), color: l.color ?? t.color, ...o }));
     // 飾りは「一番近い粒子」にピン留めして、変形しても表面に付いてくるようにする
     for (const p of parts) {
       let best = 0, bd = Infinity;
@@ -347,9 +350,19 @@ function createPhysics(R, seed = 1) {
     // メンダコ: 剛体ではなく「軟体(SoftBody)」。綿入りの布袋を、形状維持(shape matching)＋
     //   体積保存＋柔らかいバネで近似する。parts は見た目の飾りだけ（表面の粒子に貼り付く）
     //   形は実物のぬいぐるみに寄せた縦長の「豆形」: 高さ≒幅の1.5倍、上に小さな耳ヒレ、離れた点目
-    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 1.275, bottom: 0.825, skirt: 0.02 }, parts: [
-      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.15, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
-      ...eyes(0.05, 0.136, 0.05, 0.011)] },
+    //   face(f): 顔パーツを数値から組み立てる関数。lineup の face で目の高さ・間隔・大きさ、耳の角度などを変えて個性を出す
+    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 1.275, bottom: 0.825, skirt: 0.02 },
+      face({ eyeY = 0.05, gap = 0.05, eyeR = 0.011, eyeScale, earY = 0.15, earR = 0.04, earTilt = 0.75, cheek } = {}) {
+        // 上半分の表面: 高さ y での水平半径 = R·√(1−(y/(top·R))²)。飾りを表面に乗せるための z を求める
+        const R = 0.145, H = R * 1.275, ring = (y) => R * Math.sqrt(Math.max(0, 1 - (y / H) ** 2));
+        const onFace = (x, y, r) => Math.sqrt(Math.max(0, ring(y) ** 2 - x ** 2)) + r * 0.5;
+        return [
+          ...[-1, 1].map((sx) => ['ball', [earR], [sx * (ring(earY) + 0.007), earY, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * earTilt) }]),
+          ...eyes(eyeY, onFace(gap, eyeY, eyeR), gap, eyeR).map((e) => (eyeScale ? [e[0], e[1], e[2], { ...e[3], scale: eyeScale }] : e)),
+          ...(cheek ? [-1, 1].map((sx) => { const x = gap + 0.022, y = eyeY - 0.022;
+            return ['ball', [0.013], [sx * x, y, onFace(x, y, 0)], { deco: true, scale: [1.3, 0.7, 0.4], color: cheek }]; }) : []),
+        ];
+      } },
     { name: 'ボール', color: '#3a7bf2', parts: [['ball', [0.12], [0, 0, 0]]] },
     // ペンギン: カプセル1本が物理。腹・くちばし・目は deco
     { name: 'ペンギン', color: '#26324a', parts: [['capsule', [0.07, 0.09], [0, 0, 0]],
@@ -388,7 +401,12 @@ function createPhysics(R, seed = 1) {
   function spawnPrizes(rng) {
     const out = [], { hx, hz } = CFG.box, c = CFG.chute, zb = zBack(), dz = hz - zb; // dz: 遊べる奥行き
     const y0 = CFG.pit ? CFG.pit.r * 1.6 : 0;  // ボールプール(の物理床)の上に置く
-    const list = CFG.lineup.flatMap((l) => Array.from({ length: l.n }, () => l));
+    let list = CFG.lineup.flatMap((l) => Array.from({ length: l.n }, () => l));
+    // pick: 用意した種類から毎回この数だけ選んで並べる（補充のたびに顔ぶれが変わる。数を増やさないので重さ・難易度は据え置き）
+    if (CFG.prize.pick && CFG.prize.pick < list.length) {
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+      list = list.slice(0, CFG.prize.pick);
+    }
     // grid 配置: 店員が1個ずつ並べるように、重ならないマス目へ置く（大型ぬいぐるみ機の実際の陳列）
     //   軟体どうしの接触は計算が重いので、山積みにしないことは性能面でも効く
     let slots = null;

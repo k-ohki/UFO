@@ -482,7 +482,7 @@ function buildCabinet(scene) {
     add(new THREE.PlaneGeometry(2 * hx, h), std('#fbfbfd', { roughness: 0.6 }), 0, h / 2, -hz + 0.003);   // 白い背板
     const acryl = new THREE.MeshPhysicalMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.35, roughness: 0.05 });
     // 陳列用ぬいぐるみ: 景品と同じ plushMesh を細かく作るだけ（物理なし）。列ごとに色をそろえる＝実機の並べ方
-    const R = depth * 0.47, cols = ['#d8442f', '#f2c12e', '#f3a0b4', '#f3f0ea', '#f3f0ea', '#f3a0b4', '#d8442f'];
+    const R = depth * 0.47, cols = ['#d8442f', '#f2c12e', '#f3a0b4', '#f3f0ea', '#8fd0ec', '#a98ad8'];
     const pm = plushMesh(R, 12, 24, 1.275, 0.825, 0.02), pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(pm.v, 3)); pg.setIndex(new THREE.BufferAttribute(pm.idx, 1)); pg.computeVertexNormals();
     const eyeG = new THREE.SphereGeometry(R * 0.08, 8, 6), earG = new THREE.SphereGeometry(R * 0.28, 10, 8), eyeM = std('#1b1530');
@@ -491,7 +491,7 @@ function buildCabinet(scene) {
       const y = row * rowH;
       if (row > 0) add(B(2 * hx, 0.02, depth - 0.04), acryl, 0, y - 0.012, -hz + depth / 2);   // 棚板（アクリル）
       for (let i = 0; i < n; i++) {
-        const g = new THREE.Group(), color = cols[i % cols.length];
+        const g = new THREE.Group(), color = cols[(i + (row >> 1) * n) % cols.length];   // 2段ごとに色の並びをずらし、全色を見せる
         g.add(new THREE.Mesh(pg, new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: '#fff0e8' })));
         for (const sx of [-1, 1]) {
           const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.36, R * 0.92); g.add(eye);
