@@ -46,10 +46,10 @@ const MACHINES = {
         home: { x: -0.975, z: 1.075 }, topY: 2.4, minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
         hubR: 0.26, hubHalfH: 0.11, pivotR: 0.24, fingerR: 0.045, fingerDensity: 150,
         fingerPath: [[0, 0], [0.15, -0.75], [-0.09, -1.02]],   // 標準機の3倍
-        motorStiffness: 450, motorDamping: 45, stopGap: 0.55,
+        motorStiffness: 450, motorDamping: 45, stopGap: 0.4,
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
-      play: { grip: 12, gripMax: 30, hold: 0.5, friction: 0.9 },
+      play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
       prize: { density: 12 }, layout: 'pile', pileLayers: 2,
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
@@ -346,10 +346,10 @@ function createPhysics(R, seed = 1) {
       ['ball', [0.035], [0.065, 0.24, 0]], ['ball', [0.035], [-0.065, 0.24, 0]], ...eyes(0.18, 0.078)] },
     // メンダコ: 剛体ではなく「軟体(SoftBody)」。綿入りの布袋を、形状維持(shape matching)＋
     //   体積保存＋柔らかいバネで近似する。parts は見た目の飾りだけ（表面の粒子に貼り付く）
-    //   形は実物のぬいぐるみに寄せた「豆形」: 高さ≒幅、上に小さな耳ヒレ、離れた点目
-    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 0.85, bottom: 0.55, skirt: 0.02 }, parts: [
-      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.1, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
-      ...eyes(0.035, 0.136, 0.05, 0.011)] },
+    //   形は実物のぬいぐるみに寄せた縦長の「豆形」: 高さ≒幅の1.5倍、上に小さな耳ヒレ、離れた点目
+    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 1.275, bottom: 0.825, skirt: 0.02 }, parts: [
+      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.15, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
+      ...eyes(0.05, 0.136, 0.05, 0.011)] },
     { name: 'ボール', color: '#3a7bf2', parts: [['ball', [0.12], [0, 0, 0]]] },
     // ペンギン: カプセル1本が物理。腹・くちばし・目は deco
     { name: 'ペンギン', color: '#26324a', parts: [['capsule', [0.07, 0.09], [0, 0, 0]],

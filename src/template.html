@@ -468,22 +468,22 @@ function buildCabinet(scene) {
     const acryl = new THREE.MeshPhysicalMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.35, roughness: 0.05 });
     // 陳列用ぬいぐるみ: 景品と同じ plushMesh を細かく作るだけ（物理なし）。列ごとに色をそろえる＝実機の並べ方
     const R = depth * 0.47, cols = ['#d8442f', '#f2c12e', '#f3a0b4', '#f3f0ea', '#f3f0ea', '#f3a0b4', '#d8442f'];
-    const pm = plushMesh(R, 12, 24, 0.85, 0.55, 0.02), pg = new THREE.BufferGeometry();
+    const pm = plushMesh(R, 12, 24, 1.275, 0.825, 0.02), pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(pm.v, 3)); pg.setIndex(new THREE.BufferAttribute(pm.idx, 1)); pg.computeVertexNormals();
     const eyeG = new THREE.SphereGeometry(R * 0.08, 8, 6), earG = new THREE.SphereGeometry(R * 0.28, 10, 8), eyeM = std('#1b1530');
-    const n = Math.floor((2 * hx) / (2 * R * 1.08)), rowH = R * 1.4 + 0.06;
-    for (let row = 0; row < 4 && row * rowH + R * 1.4 < h - 0.25; row++) {
+    const n = Math.floor((2 * hx) / (2 * R * 1.08)), rowH = R * 2.1 + 0.06;
+    for (let row = 0; row < 4 && row * rowH + R * 2.1 < h - 0.25; row++) {
       const y = row * rowH;
       if (row > 0) add(B(2 * hx, 0.02, depth - 0.04), acryl, 0, y - 0.012, -hz + depth / 2);   // 棚板（アクリル）
       for (let i = 0; i < n; i++) {
         const g = new THREE.Group(), color = cols[i % cols.length];
         g.add(new THREE.Mesh(pg, new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: '#fff0e8' })));
         for (const sx of [-1, 1]) {
-          const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.24, R * 0.92); g.add(eye);
-          const ear = new THREE.Mesh(earG, g.children[0].material); ear.position.set(sx * R * 0.63, R * 0.69, 0);
+          const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.36, R * 0.92); g.add(eye);
+          const ear = new THREE.Mesh(earG, g.children[0].material); ear.position.set(sx * R * 0.63, R * 1.03, 0);
           ear.scale.set(0.8, 0.55, 0.6); ear.rotation.z = -sx * 0.75; g.add(ear);
         }
-        g.position.set(-n * R * 1.08 + R * 1.08 * (2 * i + 1), y + R * 0.55, zb - depth / 2 + (row % 2 ? 0.02 : -0.02));
+        g.position.set(-n * R * 1.08 + R * 1.08 * (2 * i + 1), y + R * 0.825, zb - depth / 2 + (row % 2 ? 0.02 : -0.02));
         g.rotation.y = ((i * 37 + row * 11) % 7 - 3) * 0.05;  // ほんの少し向きを散らす
         g.children.forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
         scene.add(g);

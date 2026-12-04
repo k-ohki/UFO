@@ -264,10 +264,10 @@ const MACHINES = {
         home: { x: -0.975, z: 1.075 }, topY: 2.4, minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
         hubR: 0.26, hubHalfH: 0.11, pivotR: 0.24, fingerR: 0.045, fingerDensity: 150,
         fingerPath: [[0, 0], [0.15, -0.75], [-0.09, -1.02]],   // 標準機の3倍
-        motorStiffness: 450, motorDamping: 45, stopGap: 0.55,
+        motorStiffness: 450, motorDamping: 45, stopGap: 0.4,
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
-      play: { grip: 12, gripMax: 30, hold: 0.5, friction: 0.9 },
+      play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
       prize: { density: 12 }, layout: 'pile', pileLayers: 2,
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
@@ -564,10 +564,10 @@ function createPhysics(R, seed = 1) {
       ['ball', [0.035], [0.065, 0.24, 0]], ['ball', [0.035], [-0.065, 0.24, 0]], ...eyes(0.18, 0.078)] },
     // メンダコ: 剛体ではなく「軟体(SoftBody)」。綿入りの布袋を、形状維持(shape matching)＋
     //   体積保存＋柔らかいバネで近似する。parts は見た目の飾りだけ（表面の粒子に貼り付く）
-    //   形は実物のぬいぐるみに寄せた「豆形」: 高さ≒幅、上に小さな耳ヒレ、離れた点目
-    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 0.85, bottom: 0.55, skirt: 0.02 }, parts: [
-      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.1, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
-      ...eyes(0.035, 0.136, 0.05, 0.011)] },
+    //   形は実物のぬいぐるみに寄せた縦長の「豆形」: 高さ≒幅の1.5倍、上に小さな耳ヒレ、離れた点目
+    { name: 'メンダコ', color: '#d8442f', soft: { R: 0.145, freq: 5, damping: 1, top: 1.275, bottom: 0.825, skirt: 0.02 }, parts: [
+      ...[-1, 1].map((sx) => ['ball', [0.04], [sx * 0.092, 0.15, 0], { deco: true, scale: [0.8, 0.55, 0.6], rot: Z(-sx * 0.75) }]),
+      ...eyes(0.05, 0.136, 0.05, 0.011)] },
     { name: 'ボール', color: '#3a7bf2', parts: [['ball', [0.12], [0, 0, 0]]] },
     // ペンギン: カプセル1本が物理。腹・くちばし・目は deco
     { name: 'ペンギン', color: '#26324a', parts: [['capsule', [0.07, 0.09], [0, 0, 0]],
@@ -1045,22 +1045,22 @@ function buildCabinet(scene) {
     const acryl = new THREE.MeshPhysicalMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.35, roughness: 0.05 });
     // 陳列用ぬいぐるみ: 景品と同じ plushMesh を細かく作るだけ（物理なし）。列ごとに色をそろえる＝実機の並べ方
     const R = depth * 0.47, cols = ['#d8442f', '#f2c12e', '#f3a0b4', '#f3f0ea', '#f3f0ea', '#f3a0b4', '#d8442f'];
-    const pm = plushMesh(R, 12, 24, 0.85, 0.55, 0.02), pg = new THREE.BufferGeometry();
+    const pm = plushMesh(R, 12, 24, 1.275, 0.825, 0.02), pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(pm.v, 3)); pg.setIndex(new THREE.BufferAttribute(pm.idx, 1)); pg.computeVertexNormals();
     const eyeG = new THREE.SphereGeometry(R * 0.08, 8, 6), earG = new THREE.SphereGeometry(R * 0.28, 10, 8), eyeM = std('#1b1530');
-    const n = Math.floor((2 * hx) / (2 * R * 1.08)), rowH = R * 1.4 + 0.06;
-    for (let row = 0; row < 4 && row * rowH + R * 1.4 < h - 0.25; row++) {
+    const n = Math.floor((2 * hx) / (2 * R * 1.08)), rowH = R * 2.1 + 0.06;
+    for (let row = 0; row < 4 && row * rowH + R * 2.1 < h - 0.25; row++) {
       const y = row * rowH;
       if (row > 0) add(B(2 * hx, 0.02, depth - 0.04), acryl, 0, y - 0.012, -hz + depth / 2);   // 棚板（アクリル）
       for (let i = 0; i < n; i++) {
         const g = new THREE.Group(), color = cols[i % cols.length];
         g.add(new THREE.Mesh(pg, new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 1, sheenRoughness: 0.5, sheenColor: '#fff0e8' })));
         for (const sx of [-1, 1]) {
-          const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.24, R * 0.92); g.add(eye);
-          const ear = new THREE.Mesh(earG, g.children[0].material); ear.position.set(sx * R * 0.63, R * 0.69, 0);
+          const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(sx * R * 0.34, R * 0.36, R * 0.92); g.add(eye);
+          const ear = new THREE.Mesh(earG, g.children[0].material); ear.position.set(sx * R * 0.63, R * 1.03, 0);
           ear.scale.set(0.8, 0.55, 0.6); ear.rotation.z = -sx * 0.75; g.add(ear);
         }
-        g.position.set(-n * R * 1.08 + R * 1.08 * (2 * i + 1), y + R * 0.55, zb - depth / 2 + (row % 2 ? 0.02 : -0.02));
+        g.position.set(-n * R * 1.08 + R * 1.08 * (2 * i + 1), y + R * 0.825, zb - depth / 2 + (row % 2 ? 0.02 : -0.02));
         g.rotation.y = ((i * 37 + row * 11) % 7 - 3) * 0.05;  // ほんの少し向きを散らす
         g.children.forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
         scene.add(g);
