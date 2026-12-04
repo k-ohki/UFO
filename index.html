@@ -247,7 +247,7 @@ const CFG = {
   play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9 }, // UIで変更する値（grip=最大トルク N·m）
   prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
   // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
-  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご'].map((kind) => ({ kind, n: 2 })),
+  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご', 'ねこ', 'ドリンク', 'お菓子', 'フィギュア'].map((kind) => ({ kind, n: 2 })),
   theme: { body: '#e9407a', title: 'CLAW LAB', sub: 'メンダコ 入荷しました' },
 };
 
@@ -586,6 +586,20 @@ function createPhysics(R, seed = 1) {
       ['cone', [0.04, 0.02], [0, 0.0, 0.105], { deco: true, rot: X(Math.PI / 2), color: '#ff8a1f' }],
       ...eyes(0.03, 0.085, 0.035)] },
     { name: 'だんご', color: '#f5a3c0', parts: [['ball', [0.075], [-0.12, 0, 0]], ['ball', [0.075], [0, 0, 0]], ['ball', [0.075], [0.12, 0, 0]]] },
+    // ねこ: くまと同じ「胴＋頭」の球2個。三角の耳・鼻は deco
+    { name: 'ねこ', color: '#f2efe9', parts: [['ball', [0.11], [0, 0, 0]], ['ball', [0.085], [0, 0.16, 0]],
+      ...[-1, 1].map((sx) => ['cone', [0.06, 0.03], [sx * 0.05, 0.24, 0], { deco: true, rot: Z(-sx * 0.35), color: '#f2a65a' }]),
+      ['ball', [0.01], [0, 0.15, 0.084], { deco: true, color: '#f07b9a' }], ...eyes(0.175, 0.076, 0.032)] },
+    // ペットボトル飲料: 本体とキャップの円柱2本が物理。ラベルは少し太い円柱の deco
+    { name: 'ドリンク', color: '#cfe9f7', parts: [['cylinder', [0.11, 0.045], [0, 0, 0]], ['cylinder', [0.018, 0.022], [0, 0.128, 0], { color: '#ffffff' }],
+      ['cylinder', [0.045, 0.047], [0, -0.01, 0], { deco: true, color: '#e94b3c' }]] },
+    // お菓子の袋: 物理は薄い直方体。空気で膨らんだ見た目は潰した球、上下のギザギザ(シール)は deco
+    { name: 'お菓子', color: '#f2c12e', parts: [['cuboid', [0.1, 0.13, 0.035], [0, 0, 0]],
+      ['ball', [0.11], [0, 0, 0], { deco: true, scale: [0.95, 1.12, 0.38] }],
+      ...[-1, 1].map((sy) => ['cuboid', [0.1, 0.012, 0.012], [0, sy * 0.13, 0], { deco: true, color: '#d9a400' }]),
+      ['cuboid', [0.07, 0.03, 0.002], [0, 0, 0.043], { deco: true, color: '#e8312f' }]] },
+    // フィギュア箱: ただの直方体に、絵文字を描いたテクスチャを貼っただけの手抜き景品（emoji は View が解釈）
+    { name: 'フィギュア', color: '#7b5cff', parts: [['cuboid', [0.085, 0.12, 0.06], [0, 0, 0], { emoji: '🤖' }]] },
   ];
   // カタログの寸法を scale 倍する（球・カプセル・箱…すべて長さの次元なので一律に掛けられる）
   const scaled = (parts, k) => parts.map(([shape, dims, at, o = {}]) => [shape, dims.map((d) => d * k), at.map((a) => a * k), o]);
@@ -837,6 +851,21 @@ function createView(el, phys) {
       : new THREE.MeshStandardMaterial({ color: p.color, roughness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.25 : 0.8, metalness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.6 : 0 }));
     return mats.get(key);
   };
+  // 絵文字テクスチャの箱: BoxGeometry の6面（+x,-x,+y,-y,+z,-z）に別々のマテリアルを渡す。
+  //   前後は大きな絵文字＋窓枠、側面は小さな絵文字、上下は無地。canvasTex は §5a
+  const emojiMat = (p) => {
+    const key = 'emoji' + p.emoji + p.color;
+    if (mats.has(key)) return mats.get(key);
+    const face = (big) => new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTex(256, 256, (g, W, H) => {
+      g.fillStyle = p.color; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#ffffffcc'; g.fillRect(W * 0.1, H * 0.1, W * 0.8, H * 0.8);
+      g.font = `${big ? 150 : 100}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.emoji, W / 2, H / 2 + 8);
+    }) });
+    const plain = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.5 }), front = face(true), side = face(false);
+    mats.set(key, [side, side, plain, plain, front, front]);
+    return mats.get(key);
+  };
   const groups = new Map(); // entity → THREE.Group
   // ── ぬいぐるみの「皮」: 物理の粗い粒子網(ケージ)に、細かい描画メッシュを埋め込む ──────
   //   どちらも緯線×経線の格子なので、細かい頂点 (θ,φ) は粗い格子の4頂点の双線形補間で表せる。
@@ -899,7 +928,7 @@ function createView(el, phys) {
     const g = new THREE.Group();
     for (const p of e.parts) {
       if (p.hidden) continue;   // 物理プロキシ専用（例: ボールプールの下の平らな床）
-      const m = new THREE.Mesh(geo(p), mat(p));
+      const m = new THREE.Mesh(geo(p), p.emoji ? emojiMat(p) : mat(p));
       if (p.at) m.position.set(...p.at);
       if (p.rot) m.quaternion.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
       if (p.scale) m.scale.set(...p.scale);

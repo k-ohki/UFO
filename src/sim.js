@@ -29,7 +29,7 @@ const CFG = {
   play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9 }, // UIで変更する値（grip=最大トルク N·m）
   prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
   // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
-  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご'].map((kind) => ({ kind, n: 2 })),
+  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご', 'ねこ', 'ドリンク', 'お菓子', 'フィギュア'].map((kind) => ({ kind, n: 2 })),
   theme: { body: '#e9407a', title: 'CLAW LAB', sub: 'メンダコ 入荷しました' },
 };
 
@@ -368,6 +368,20 @@ function createPhysics(R, seed = 1) {
       ['cone', [0.04, 0.02], [0, 0.0, 0.105], { deco: true, rot: X(Math.PI / 2), color: '#ff8a1f' }],
       ...eyes(0.03, 0.085, 0.035)] },
     { name: 'だんご', color: '#f5a3c0', parts: [['ball', [0.075], [-0.12, 0, 0]], ['ball', [0.075], [0, 0, 0]], ['ball', [0.075], [0.12, 0, 0]]] },
+    // ねこ: くまと同じ「胴＋頭」の球2個。三角の耳・鼻は deco
+    { name: 'ねこ', color: '#f2efe9', parts: [['ball', [0.11], [0, 0, 0]], ['ball', [0.085], [0, 0.16, 0]],
+      ...[-1, 1].map((sx) => ['cone', [0.06, 0.03], [sx * 0.05, 0.24, 0], { deco: true, rot: Z(-sx * 0.35), color: '#f2a65a' }]),
+      ['ball', [0.01], [0, 0.15, 0.084], { deco: true, color: '#f07b9a' }], ...eyes(0.175, 0.076, 0.032)] },
+    // ペットボトル飲料: 本体とキャップの円柱2本が物理。ラベルは少し太い円柱の deco
+    { name: 'ドリンク', color: '#cfe9f7', parts: [['cylinder', [0.11, 0.045], [0, 0, 0]], ['cylinder', [0.018, 0.022], [0, 0.128, 0], { color: '#ffffff' }],
+      ['cylinder', [0.045, 0.047], [0, -0.01, 0], { deco: true, color: '#e94b3c' }]] },
+    // お菓子の袋: 物理は薄い直方体。空気で膨らんだ見た目は潰した球、上下のギザギザ(シール)は deco
+    { name: 'お菓子', color: '#f2c12e', parts: [['cuboid', [0.1, 0.13, 0.035], [0, 0, 0]],
+      ['ball', [0.11], [0, 0, 0], { deco: true, scale: [0.95, 1.12, 0.38] }],
+      ...[-1, 1].map((sy) => ['cuboid', [0.1, 0.012, 0.012], [0, sy * 0.13, 0], { deco: true, color: '#d9a400' }]),
+      ['cuboid', [0.07, 0.03, 0.002], [0, 0, 0.043], { deco: true, color: '#e8312f' }]] },
+    // フィギュア箱: ただの直方体に、絵文字を描いたテクスチャを貼っただけの手抜き景品（emoji は View が解釈）
+    { name: 'フィギュア', color: '#7b5cff', parts: [['cuboid', [0.085, 0.12, 0.06], [0, 0, 0], { emoji: '🤖' }]] },
   ];
   // カタログの寸法を scale 倍する（球・カプセル・箱…すべて長さの次元なので一律に掛けられる）
   const scaled = (parts, k) => parts.map(([shape, dims, at, o = {}]) => [shape, dims.map((d) => d * k), at.map((a) => a * k), o]);
