@@ -297,7 +297,7 @@ const MACHINES = {
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
       play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
-      prize: { density: 12, pick: 5, min: { 'メンダコ': 3 } },   // メンダコは最低3匹（6色からランダム） layout: 'pile', pileLayers: 2, prizeScale: 3,
+      prize: { density: 12, pick: 5, min: { 'メンダコ': 3 } }, layout: 'pile', pileLayers: 2, prizeScale: 3, // min: メンダコは最低3匹（6色からランダム）
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
         // face: 1匹ずつの顔の個性（省略した値はカタログの既定値）
