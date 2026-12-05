@@ -262,7 +262,8 @@ function createView(el, phys) {
   const hullGeo = (pts, idx) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
-    g.setIndex(idx); g.computeVertexNormals(); return g;
+    g.setIndex(idx);
+    const flat = g.toNonIndexed(); flat.computeVertexNormals(); return flat;   // 面ごとに法線を分けて角を立てる
   };
   // prizes/ の GLB: URL ごとに1回だけ読み、景品ごとに複製する。読めない環境(file:// 等)では当たり判定の仮表示のまま
   const gltfLoader = new GLTFLoader(), models = new Map();
@@ -281,9 +282,11 @@ function createView(el, phys) {
   }
   const mats = new Map();
   const mat = (p) => {
-    const key = p.color + (p.glass ? 'g' : '');
+    const key = p.color + (p.glass ? 'g' : '') + (p.acrylic ? 'a' : '');
     if (!mats.has(key)) mats.set(key, p.glass
       ? new THREE.MeshPhysicalMaterial({ color: p.color, transparent: true, opacity: 0.13, roughness: 0.05, depthWrite: false })
+      : p.acrylic   // 2本爪のアーム板: 実機と同じ半透明のアクリル
+      ? new THREE.MeshPhysicalMaterial({ color: p.color, transparent: true, opacity: 0.6, roughness: 0.12, clearcoat: 1, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({ color: p.color, roughness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.25 : 0.8, metalness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.6 : 0 }));
     return mats.get(key);
   };
