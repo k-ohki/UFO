@@ -43,8 +43,10 @@ const CFG = {
     stopGap: 0.2,           // レイの命中点からこの距離でハブ降下を止める
   },
   money: { budget: 1000, price: 100 },   // 予算と1プレイの料金（円）
-  play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9 }, // UIで変更する値（grip=最大トルク N·m）
-  prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
+  play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9, // UIで変更する値（grip=最大トルク N·m）
+    gripJitter: [0.75, 1.25] },                               // 1プレイごとに grip をこの倍率の範囲でランダムに（実機の確率機）
+  prize: { density: 60, restitution: 0.05, settle: 8,         // settle: 開店前に裏で落ち着かせる秒数
+    massJitter: [0.7, 1.4], min: {} },                        // massJitter: 景品1個ごとの重さの倍率の範囲 / min: 種類ごとの最低個数
   prizeScale: 1,            // prizes/ の景品をこの台で何倍にするか（台の大きさに合わせる）
   // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
   lineup: [{ kind: 'メンダコ', n: 2 }],   // 他の景品は prizes/ から（applyMachine が混ぜる）
@@ -68,7 +70,7 @@ const MACHINES = {
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
       play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
-      prize: { density: 12, pick: 5 }, layout: 'pile', pileLayers: 2, prizeScale: 3,
+      prize: { density: 12, pick: 5, min: { 'メンダコ': 3 } },   // メンダコは最低3匹（6色からランダム） layout: 'pile', pileLayers: 2, prizeScale: 3,
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
         // face: 1匹ずつの顔の個性（省略した値はカタログの既定値）
@@ -95,8 +97,8 @@ const MACHINES = {
         motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
       },
       play: { grip: 8, gripMax: 16, hold: 0.6, friction: 0.9 },
-      prize: { density: 20, pick: 13 }, prizeScale: 2,   // pick: 並ぶ個数。メンダコ＋prizes/ の景品から選ぶ
-      lineup: [{ kind: 'メンダコ', n: 1, scale: 2 }],
+      prize: { density: 20, pick: 13 }, prizeScale: 2,   // pick: 並ぶ個数。メンダコ＋prizes/ の景品からランダムに選ぶ
+      lineup: [{ kind: 'メンダコ', n: 2, scale: 2 }],
     },
   },
 };
@@ -109,11 +111,11 @@ function deepMerge(dst, src) {
 function applyMachine(id, over = {}) {
   for (const k of Object.keys(CFG)) delete CFG[k];
   deepMerge(deepMerge(Object.assign(CFG, structuredClone(BASE_CFG)), MACHINES[id].cfg), over);  // CFG の参照は不変のまま中身だけ差し替え
-  // prizes/ の景品を候補に混ぜる。並ぶ個数(pick)は据え置きで、補充のたびに顔ぶれがランダムに変わる
+  // prizes/ の景品を候補に混ぜる（同じ景品は最大2個）。並ぶ個数(pick)は据え置きで、補充のたびに顔ぶれがランダムに変わる
   const extra = PACK.filter((p) => !p.machines || p.machines.includes(id));
   if (extra.length) {
     CFG.prize.pick ??= CFG.lineup.reduce((s, l) => s + l.n, 0);
-    CFG.lineup.push(...extra.map((p) => ({ kind: p.id, n: 1, scale: CFG.prizeScale })));
+    CFG.lineup.push(...extra.map((p) => ({ kind: p.id, n: 2, scale: CFG.prizeScale })));
   }
 }
 
@@ -271,7 +273,7 @@ function createPhysics(R, seed = 1) {
     const bd = (type === 'fixed' ? R.RigidBodyDesc.fixed()
       : type === 'kinematic' ? R.RigidBodyDesc.kinematicPositionBased()
       : R.RigidBodyDesc.dynamic())
-      .setTranslation(pos.x, pos.y, pos.z).setRotation(rot || Q.id()).setAngularDamping(damping);
+      .setTranslation(pos.x, pos.y, pos.z).setRotation(rot || Q.id()).setAngularDamping(damping).setLinearDamping(damping * 0.25);
     const body = world.createRigidBody(bd);
     for (const p of parts) {
       if (p.deco) continue; // 見た目専用パーツ（目・ヒレ等）はコライダーを作らない
@@ -460,11 +462,17 @@ function createPhysics(R, seed = 1) {
     const out = [], { hx, hz } = CFG.box, c = CFG.chute, zb = zBack(), dz = hz - zb; // dz: 遊べる奥行き
     const y0 = CFG.pit ? CFG.pit.r * 1.6 : 0;  // ボールプール(の物理床)の上に置く
     let list = CFG.lineup.flatMap((l) => Array.from({ length: l.n }, () => l));
-    // pick: 用意した種類から毎回この数だけ選んで並べる（補充のたびに顔ぶれが変わる。数を増やさないので重さ・難易度は据え置き）
-    if (CFG.prize.pick && CFG.prize.pick < list.length) {
-      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-      list = list.slice(0, CFG.prize.pick);
+    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    // pick: 候補（各行は最大 n 個）から毎回この数だけランダムに選ぶ。prize.min の種類は先に最低数を確保する
+    if (CFG.prize.pick) {
+      const pool = shuffle(list), chosen = [];
+      for (const [kind, m] of Object.entries(CFG.prize.min ?? {})) {
+        for (let i = 0, c = 0; i < pool.length && c < m;) pool[i].kind === kind ? (chosen.push(...pool.splice(i, 1)), c++) : i++;
+      }
+      list = shuffle([...chosen, ...pool.slice(0, Math.max(0, CFG.prize.pick - chosen.length))]);
     }
+    const mj = CFG.prize.massJitter ?? [1, 1];
+    const weight = () => mj[0] + rng() * (mj[1] - mj[0]);   // 景品1個ごとの重さの倍率
     // grid 配置: 店員が1個ずつ並べるように、重ならないマス目へ置く（大型ぬいぐるみ機の実際の陳列）
     //   軟体どうしの接触は計算が重いので、山積みにしないことは性能面でも効く
     let slots = null;
@@ -484,15 +492,17 @@ function createPhysics(R, seed = 1) {
       // upright: 店員が"顔を前に向けて"並べる景品（向きだけ乱数、傾きは小さく）
       const rot = (l.upright ?? t.upright) ? Q.axisAngle(V.norm({ x: (rng() - 0.5) * 0.3, y: 1, z: (rng() - 0.5) * 0.3 }), (rng() - 0.5) * 1.6)
         : Q.axisAngle(V.norm({ x: rng() - 0.5, y: rng() - 0.5, z: rng() - 0.5 }), rng() * Math.PI);
-      if (t.soft) { const e = spawnSoft({ pos, yaw: (rng() - 0.5) * 1.6, k, l, t }); e.name = l.name ?? t.name; out.push(e); return; }
-      const e = spawn({ type: 'dynamic', pos, rot, role: 'prize', density: l.density ?? CFG.prize.density * (t.densityScale ?? 1),
+      const w = weight();
+      if (t.soft) { const e = spawnSoft({ pos, yaw: (rng() - 0.5) * 1.6, k, l: { ...l, density: (l.density ?? CFG.prize.density) * w }, t });
+        e.name = l.name ?? t.name; e.weight = w; out.push(e); return; }
+      const e = spawn({ type: 'dynamic', pos, rot, role: 'prize', density: (l.density ?? CFG.prize.density * (t.densityScale ?? 1)) * w,
         friction: CFG.play.friction, restitution: CFG.prize.restitution, cg: GROUPS.prize,
-        damping: t.model || t.id ? 2 : 0,   // prizes/ の景品は細長い・底が丸いものが多く、揺れが収まらず眠れないので回転を減衰
+        damping: t.model || t.id ? 2 : 0,   // prizes/ の景品は細長い・底が丸いものが多く、揺れ・転がりが収まらず眠れないので減衰（移動はその1/4）
         parts: scaled(t.parts, k).map(([shape, dims, at, o]) => ({ shape, dims, at, color: l.color ?? t.color, ...o })) });
-      e.name = l.name ?? t.name; out.push(e);
+      e.name = l.name ?? t.name; e.weight = w; out.push(e);
       // prizes/ の景品は形によって体積が極端に小さくなる（薄い魚など）。軽すぎると軟体の上で揺れが増幅して
       //   止まらないので、外接立方体の15%ぶんの質量を下限にする（中身の詰まったぬいぐるみ程度）
-      if (t.size) { const min = CFG.prize.density * (t.densityScale ?? 1) * (t.size * k) ** 3 * 0.15;
+      if (t.size) { const min = CFG.prize.density * (t.densityScale ?? 1) * w * (t.size * k) ** 3 * 0.15;
         if (e.body.mass() < min) e.body.setAdditionalMass(min - e.body.mass(), false); }
       if (t.model) e.model = { url: t.model, scale: k };   // 見た目の差し替えは View の仕事（物理はここまで）
     });
@@ -544,6 +554,7 @@ function createPhysics(R, seed = 1) {
 
   return {
     R, world, entities, events, machine, claw, get prizes() { return prizes; }, pit,
+    rng: mulberry32(seed + 7777),          // プレイごとの抽選（掴む力など）用。seed が同じなら同じ結果
     snapshot, despawn,
     reset(newSeed) {
       for (const p of prizes) if (p.alive) despawn(p);
@@ -613,29 +624,34 @@ function createClaw(phys, wallet) {
   // 左右の移動範囲: 壁から 0.2、2本爪は開いたアームがガラスに当たらないだけ空ける
   const { box } = CFG, mx = Math.max(0.2, armGeom().reach + 0.03), lim = { x0: -box.hx + mx, x1: box.hx - mx, z0: -box.hz + (box.shelf ?? 0) + 0.2, z1: box.hz - 0.2 };
 
+  // 今回のプレイの掴む力: コインを入れて開始するたびに grip × gripJitter の範囲でランダム（実機の確率機）
+  let grip = CFG.play.grip;
+  const rollGrip = () => { const j = CFG.play.gripJitter ?? [1, 1]; grip = CFG.play.grip * (j[0] + phys.rng() * (j[1] - j[0])); };
+
   // ── 状態表 ───────────────────────────────────────────────────────
   //   input = { b1, b2 }（押しっぱなし中 true）。実機同様: ①横 → ②奥 の一回きり操作
   const S = {
-    IDLE:     { enter: () => setGrip(k.closeAngle * 0.3, CFG.play.grip), update: (i) => i.b1 && wallet.consume() && 'MOVE_X' }, // クレジットがあるときだけ開始
+    IDLE:     { enter: () => setGrip(k.closeAngle * 0.3, CFG.play.grip), update: (i) => i.b1 && wallet.consume() && (rollGrip(), 'MOVE_X') }, // クレジットがあるときだけ開始
     MOVE_X:   { update: (i) => { if (!i.b1) return 'WAIT_Z'; target.x = Math.min(lim.x1, target.x + k.speedXZ * i.dt); } },
     WAIT_Z:   { update: (i) => i.b2 && 'MOVE_Z' },
     MOVE_Z:   { update: (i) => { if (!i.b2) return 'OPEN'; target.z = Math.max(lim.z0, target.z - k.speedXZ * i.dt); } },
-    OPEN:     { enter: () => setGrip(k.openAngle, CFG.play.grip), update: () => timer > 0.7 && 'DESCEND' },
+    OPEN:     { enter: () => setGrip(k.openAngle, grip), update: () => timer > 0.7 && 'DESCEND' },
     DESCEND:  { enter: () => { target.y = k.minY; },
                 update: () => { const c = clearanceBelow(), y = hub.translation().y;
                   if (c < k.stopGap || y <= k.minY + 1e-3) { target.y = y; return 'GRAB'; } } },
-    GRAB:     { enter: () => setGrip(k.closeAngle, CFG.play.grip), update: () => timer > 1.0 && 'LIFT' },
+    GRAB:     { enter: () => setGrip(k.closeAngle, grip), update: () => timer > 1.0 && 'LIFT' },
     LIFT:     { enter: () => { target.y = k.topY; }, update: (i) => i.arrived && 'WEAKEN' },
     // 上昇しきった瞬間に保持力へ落とす ─ いわゆる「確率機」のアーム弱化を物理で再現
-    WEAKEN:   { enter: () => setGrip(k.closeAngle, CFG.play.grip * CFG.play.hold), update: () => timer > 0.5 && 'RETURN' },
+    WEAKEN:   { enter: () => setGrip(k.closeAngle, grip * CFG.play.hold), update: () => timer > 0.5 && 'RETURN' },
     RETURN:   { enter: () => { target.x = k.home.x; target.z = k.home.z; }, update: (i) => i.arrived && 'RELEASE' },
-    RELEASE:  { enter: () => setGrip(k.openAngle, CFG.play.grip), update: () => timer > 1.2 && 'IDLE' },
+    RELEASE:  { enter: () => setGrip(k.openAngle, grip), update: () => timer > 1.2 && 'IDLE' },
   };
 
   function go(next) { state = next; timer = 0; S[state].enter?.(); }
   go('IDLE');
   return {
     get state() { return state; },
+    get grip() { return grip; },          // 今回のプレイの掴む力 [N·m]
     // 物理1ステップごとに呼ぶ（固定刻み）。描画フレームごとではない点が重要
     tick(input, dt) {
       timer += dt;
