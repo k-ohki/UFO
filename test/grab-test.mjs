@@ -1,11 +1,11 @@
 // ヘッドレス把持テスト: 一番高い位置の景品の真上へ①②を押す時間を計算して「正確に狙った」1プレイを
 // seed ごとに再現し、持ち上がったか・獲得できたかを集計する。物理パラメータ調整の回帰テスト用。
-//   使い方: node test/grab-test.mjs [機種=big] [試行数=8] [掴む力] [保持率]
+//   使い方: node test/grab-test.mjs [機種=big] [試行数=8] [掴む力] [保持率] [アーム本数=2]
 import { loadSim } from './load-sim.mjs';
 
 const { RAPIER, CFG, applyMachine, createPhysics, createWallet, createClaw, createLoop } = await loadSim();
-const [machine = 'big', triesArg = '8', gripArg, holdArg] = process.argv.slice(2);
-applyMachine(machine);
+const [machine = 'big', triesArg = '8', gripArg, holdArg, armsArg] = process.argv.slice(2);
+applyMachine(machine, armsArg ? { claw: { fingers: +armsArg } } : {});
 if (gripArg) CFG.play.grip = +gripArg;
 if (holdArg) CFG.play.hold = +holdArg;
 
@@ -34,5 +34,5 @@ for (let seed = 1; seed <= +triesArg; seed++) {
   res.tries++; res.lifted += lifted; res.won += loop.score;
   console.log(`seed ${seed}: ${target.name} 持ち上げ=${lifted ? '○' : '×'} 獲得=${loop.score}`);
 }
-console.log(`\n${machine} 掴む力=${CFG.play.grip} 保持率=${CFG.play.hold}`, res);
+console.log(`\n${machine} アーム${CFG.claw.fingers}本 掴む力=${CFG.play.grip} 保持率=${CFG.play.hold}`, res);
 console.log('1ステップの平均[ms]:', Object.fromEntries(Object.entries(cost).map(([s, a]) => [s, +(a.reduce((x, y) => x + y) / a.length).toFixed(2)])));

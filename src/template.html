@@ -156,6 +156,9 @@ details.src pre{margin:0;max-height:70vh;font-size:13px;line-height:1.55;backgro
 
   <h3>アームと景品</h3>
   <p class="sub">値は物理量。動かして挙動の変化を観察しよう</p>
+  <div class="row"><label>アームの本数</label>
+    <p>2本は左右に開く幅広アーム、3本は120°おきの細いアーム。切り替えると台を組み直す</p>
+    <div class="machines" id="arms" role="group" aria-label="アームの本数"><button data-arms="2" aria-pressed="false">2本</button><button data-arms="3" aria-pressed="false">3本</button></div></div>
   <div class="row"><label for="grip">掴む力（モーター最大トルク）<output id="gripO"></output></label>
     <p>JointMotor の maxForce。小さいと閉じきれない</p><input type="range" id="grip" min="0.3" max="4" step="0.1"></div>
   <div class="row"><label for="hold">上昇後の保持率<output id="holdO"></output></label>
@@ -677,7 +680,7 @@ function bindUI(ctx, ui, wallet, input) {
     $('score').textContent = gets; $('per').textContent = gets ? yen(Math.round(wallet.spent / gets)) : '—';
     $('coin').disabled = $('slot').disabled = wallet.cash < CFG.money.price;
     $('broke').hidden = !(wallet.broke && s === 'IDLE');
-    document.querySelectorAll('#machines button').forEach((b) => { b.disabled = s !== 'IDLE'; });
+    document.querySelectorAll('#machines button, #arms button').forEach((b) => { b.disabled = s !== 'IDLE'; });
     $('brokeSum').textContent = `GET ${gets}個 ／ 使った ${yen(wallet.spent)}`;
     view.setButtons(input.b1, input.b2, !$('b1').disabled, !$('b2').disabled, wallet.credits > 0);
     $('mFps').textContent = fps.toFixed(0) + ' fps';
@@ -739,7 +742,7 @@ function shutter(msg, work) {
 
   try {
     await RAPIER.init();                        // base64 内蔵の .wasm をインスタンス化
-    const ui = { timeScale: 1, debug: false, interp: true, seed: 7, machine: 'big' };
+    const ui = { timeScale: 1, debug: false, interp: true, seed: 7, machine: 'big', arms: 2 };
     const input = createInput($('b1'), $('b2'));
     const wallet = createWallet();              // 財布は機種をまたいで持ち歩く
     const ctx = {};
@@ -748,13 +751,14 @@ function shutter(msg, work) {
     // 機種の組み立て: CFG 差し替え → 物理(＋裏で settle) → 制御 → ループ → 描画
     function build(id) {
       if (ctx.view) { ctx.view.dispose(); ctx.phys.world.free(); }   // WASM側のメモリも明示解放
-      applyMachine(id); ui.machine = id;
+      applyMachine(id, { claw: { fingers: ui.arms } }); ui.machine = id;   // アーム本数は機種をまたいで持ち越す
       ctx.phys = createPhysics(RAPIER, ui.seed);
       ctx.ctrl = createClaw(ctx.phys, wallet);
       ctx.loop = createLoop(ctx.phys, ctx.ctrl, input);
       ctx.view = createView($('view'), ctx.phys);
       document.querySelector('.machine').style.setProperty('--cab', CFG.theme.body);
       document.querySelectorAll('#machines button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === id));
+      document.querySelectorAll('#arms button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.arms === ui.arms));
       sync();
     }
     $('machines').innerHTML = Object.entries(MACHINES).map(([id, m]) =>
@@ -763,6 +767,11 @@ function shutter(msg, work) {
       const b = e.target.closest('button'); if (!b || b.dataset.m === ui.machine) return;
       if (ctx.ctrl.state !== 'IDLE') return;    // プレイ中は台を移らない
       shutter('台を準備中…', () => build(b.dataset.m));
+    });
+    $('arms').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || +b.dataset.arms === ui.arms || ctx.ctrl.state !== 'IDLE') return;
+      ui.arms = +b.dataset.arms;
+      shutter('アームを交換中…', () => build(ui.machine));
     });
     document.querySelectorAll('#cams button').forEach((b) => b.addEventListener('click', () => ctx.view.preset(b.dataset.cam)));
     addEventListener('keydown', (e) => { if (e.code === 'KeyA') ctx.view.orbit(-0.12, 0); if (e.code === 'KeyD') ctx.view.orbit(0.12, 0); });
