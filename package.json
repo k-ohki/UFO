@@ -5,7 +5,7 @@
   "description": "Rapier(WASM)とThree.jsで作るUFOキャッチャー物理シミュレータ（学習用）",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/idle-test.mjs big && node test/grab-test.mjs big 4",
+    "test": "node test/lint-comments.mjs && node test/idle-test.mjs big && node test/grab-test.mjs big 4",
     "test:grab": "node test/grab-test.mjs",
     "test:idle": "node test/idle-test.mjs",
     "serve": "pnpm dlx serve .",
