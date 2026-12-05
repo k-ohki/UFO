@@ -26,12 +26,14 @@ const CFG = {
     //   2本(plate): 実機の2本爪。幅広の透明アクリル板が「横へ張り出す→下りる→内側へ折れる」くの字を描き、
     //     先端に内向きの金属の爪（台形の板）が付く。寸法はすべて fingerPath の深さ L に対する比なので、
     //     台ごとに fingerPath を大きくすればアームも相似に大きくなる
-    //       path: アームの折れ線 [外向き, 上向き]、width: 板の半幅、tip: 爪（長さ・根元/先の半幅・上向きの傾き[rad]・半厚）
+    //       寸法は実機写真から採寸（爪先までの深さ = 1）
+    //       path: アームの折れ線 [外向き, 上向き]、width: 板の半幅、pivot: 付け根の中心からの距離
+    //       tip: 爪（長さ・根元/先の半幅・傾き[rad]（負=内側へ下がる）・半厚）
     //       gap: 閉じきったときの爪先と中心線の隙間。左右の爪が重ならないよう、閉じる角度の下限(ストッパー)をここから求める
     //   3本: 細い棒(fingerPath のカプセル列)を120°おきに。1本目を手前(+z)に
     arms: {
-      2: { start: 0, plate: { path: [[0, 0], [0.34, -0.24], [0.32, -0.74], [0.15, -0.97]], width: 0.1,
-        tip: { len: 0.3, base: 0.13, end: 0.07, tilt: 0.35, thick: 0.012 }, gap: 0.01 } },
+      2: { start: 0, plate: { path: [[0, 0], [0.37, -0.21], [0.36, -0.46], [-0.03, -0.8]], width: 0.08, pivot: 0.475,
+        tip: { len: 0.45, base: 0.13, end: 0.07, tilt: -0.4, thick: 0.012 }, gap: 0.01 } },
       3: { start: Math.PI / 2 },
     },
     // 指の形状（指ローカル平面: u=外向き, v=上向き）。この折れ線がカプセル列になる
@@ -56,10 +58,10 @@ const MACHINES = {
   big: {
     name: 'メンダコBIG', desc: '実機写真を参考: ボールプール＋奥に陳列棚＋白いUFOヘッド',
     cfg: {
-      box: { hx: 1.5, hz: 1.6, h: 2.9, shelf: 0.62 },          // shelf: 奥の陳列棚の奥行き
-      chute: { x0: -1.5, x1: -0.45, z0: 0.55, z1: 1.6, rim: 0.3 },
+      box: { hx: 2.42, hz: 1.6, h: 2.9, shelf: 0.62 },         // shelf: 奥の陳列棚の奥行き。hx: 2本爪（実機写真の比率）が開いてもガラスに当たらない幅
+      chute: { x0: -2.42, x1: -0.45, z0: 0.55, z1: 1.6, rim: 0.3 },
       claw: {
-        home: { x: -0.9, z: 1.075 }, topY: 2.4,       // x: 2本爪の肘が左のガラスに当たらない位置 minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
+        home: { x: -1.25, z: 1.075 }, topY: 2.4, minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
         hubR: 0.26, hubHalfH: 0.11, pivotR: 0.24, fingerR: 0.045, fingerDensity: 150,
         fingerPath: [[0, 0], [0.15, -0.75], [-0.09, -1.02]],   // 標準機の3倍
         motorStiffness: 450, motorDamping: 45, stopGap: 0.4,
@@ -84,10 +86,10 @@ const MACHINES = {
   std: {
     name: 'スタンダード', desc: '大きめの景品がいろいろ',
     cfg: {
-      box: { hx: 1.4, hz: 1.1, h: 2.6 },
-      chute: { x0: -1.4, x1: -0.62, z0: 0.32, z1: 1.1, rim: 0.2 },
+      box: { hx: 1.96, hz: 1.1, h: 2.6 },                       // hx: 2本爪（実機写真の比率）が開いてもガラスに当たらない幅
+      chute: { x0: -1.96, x1: -0.62, z0: 0.32, z1: 1.1, rim: 0.2 },
       claw: {
-        home: { x: -0.97, z: 0.71 }, topY: 2.15, minY: 0.84,
+        home: { x: -1.15, z: 0.71 }, topY: 2.15, minY: 0.84,
         hubR: 0.2, hubHalfH: 0.12, pivotR: 0.17, fingerR: 0.036, fingerDensity: 150,
         fingerPath: [[0, 0], [0.1, -0.5], [-0.06, -0.68]],    // 既定の2倍
         motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
@@ -118,6 +120,19 @@ function applyMachine(id, over = {}) {
 // 衝突グループ: 32bit = 上位16bit「自分の所属」| 下位16bit「衝突相手のマスク」
 // 両者のマスクが互いの所属を含むときだけ接触が生成される（対称テスト）。
 const G = { MACHINE: 1, PRIZE: 2, FINGER: 4, HUB: 8 };
+// アームの寸法（物理の生成と、クレーンの移動範囲の両方で使う）
+//   L: 指の深さ（plate の寸法の基準）、pivotR: 付け根の中心からの距離
+//   reach: 開いたとき(openAngle)にアームが中心から横へ最も張り出す距離。2本爪はこれでガラスに当たらない移動範囲を決める
+function armGeom() {
+  const k = CFG.claw, style = k.arms[k.fingers] ?? { start: Math.PI / 2 };
+  const L = Math.max(...k.fingerPath.map(([, v]) => -v));
+  if (!style.plate) return { style, L, pivotR: k.pivotR, reach: 0 };
+  const pl = style.plate, pivotR = pl.pivot * L, t = pl.tip, end = pl.path.at(-1);
+  const tipP = [end[0] - t.len * Math.cos(t.tilt), end[1] + t.len * Math.sin(t.tilt)];
+  const th = k.openAngle, reach = Math.max(...[...pl.path, tipP].map(([u, v]) => (u * Math.cos(th) - v * Math.sin(th)) * L));
+  return { style, L, pivotR, reach: pivotR + reach + k.fingerR };
+}
+
 const groups = (member, filter) => (member << 16) | filter;
 const GROUPS = {
   machine: groups(G.MACHINE, G.PRIZE | G.FINGER),
@@ -344,17 +359,18 @@ function createPhysics(R, seed = 1) {
   //   ハブ = 位置を直接指定する「キネマティック剛体」（無限質量。景品に押し負けない）
   //   指   = 動的剛体。ジョイントモーターがトルクで開閉 → 掴む力が"物理量"になる
   function buildClaw() {
-    const k = CFG.claw;
+    const k = CFG.claw, { style, L, pivotR } = armGeom();
     const hub = spawn({ type: 'kinematic', pos: { x: k.home.x, y: k.topY, z: k.home.z },
       parts: [{ shape: 'cylinder', dims: [k.hubHalfH, k.hubR], color: k.ufo ? '#f4f4f2' : '#c9ced6' }, // 吊りワイヤーは View 側で伸縮描画
         // ufo: 白い丸ドーム＋黄色い表示窓の見た目（deco なので当たり判定は円柱のまま）
         ...(k.ufo ? [{ shape: 'ball', dims: [k.hubR * 1.3], at: [0, k.hubHalfH * 0.8, 0], scale: [1, 0.72, 1], color: '#f4f4f2', deco: true },
           { shape: 'cuboid', dims: [k.hubR * 0.55, k.hubR * 0.22, 0.012], at: [0, k.hubHalfH + k.hubR * 0.32, k.hubR * 1.08], rot: X(-0.35), color: '#f2d43a', deco: true },
-          { shape: 'torus', dims: [k.hubR * 1.02, k.hubR * 0.1], at: [0, -k.hubHalfH * 0.4, 0], rot: X(Math.PI / 2), color: '#c9ced6', deco: true }] : [])],
+          { shape: 'torus', dims: [k.hubR * 1.02, k.hubR * 0.1], at: [0, -k.hubHalfH * 0.4, 0], rot: X(Math.PI / 2), color: '#c9ced6', deco: true }] : []),
+        // 2本爪: 付け根がハブより外にあるので、左右の付け根をつなぐ金具（実機のアーム取付部）を見た目だけ足す
+        ...(style.plate ? [{ shape: 'cuboid', dims: [pivotR, k.hubHalfH * 0.35, L * 0.06], at: [0, -k.hubHalfH * 0.75, 0], color: '#c9ced6', deco: true }] : [])],
       role: 'hub', cg: GROUPS.hub });
-    const fingers = [], style = k.arms[k.fingers] ?? { start: Math.PI / 2 };
+    const fingers = [];
     let minAngle = k.limits[0];   // 閉じる側の限界角。2本爪は爪どうしが重ならない角度に絞る
-    const L = Math.max(...k.fingerPath.map(([, v]) => -v));   // 指の深さ。plate の寸法の基準
     const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
     for (let i = 0; i < k.fingers; i++) {
       const a = style.start + (i * 2 * Math.PI) / k.fingers;
@@ -386,7 +402,7 @@ function createPhysics(R, seed = 1) {
         parts.push({ shape: 'hull', dims: vs.flatMap((v) => [v.x, v.y, v.z]), at: [0, 0, 0], idx, color: '#c9ced6' });
         // ストッパー: 角度 θ 閉じたとき（θ<0）、爪の各頂点の中心からの距離 = pivotR + (u·cosθ − v·sinθ)。
         //   これが gap を下回らない最小の θ を二分法で求め、関節の下限にする（実機の爪が当たって止まる位置）
-        const inward = (th) => Math.min(...vs.map((p) => { const u = p.x * out.x + p.z * out.z; return k.pivotR + u * Math.cos(th) - p.y * Math.sin(th); }));
+        const inward = (th) => Math.min(...vs.map((p) => { const u = p.x * out.x + p.z * out.z; return pivotR + u * Math.cos(th) - p.y * Math.sin(th); }));
         let lo = k.limits[0], hi = 0;
         if (inward(lo) < pl.gap * L) { for (let it = 0; it < 40; it++) { const m = (lo + hi) / 2; inward(m) < pl.gap * L ? (lo = m) : (hi = m); } lo = hi; }
         minAngle = lo;
@@ -399,7 +415,7 @@ function createPhysics(R, seed = 1) {
             rot: Q.fromTo({ x: 0, y: 1, z: 0 }, V.norm(seg)), color: '#dfe3ea' });
         }
       }
-      const anchor = { x: out.x * k.pivotR, y: -k.hubHalfH, z: out.z * k.pivotR };
+      const anchor = { x: out.x * pivotR, y: -k.hubHalfH, z: out.z * pivotR };
       const hp = hub.body.translation();
       const f = spawn({ type: 'dynamic', pos: V.add(hp, anchor), parts, role: 'finger',
         density: k.fingerDensity, friction: CFG.play.friction, cg: GROUPS.finger });
@@ -628,7 +644,8 @@ function createClaw(phys, wallet) {
     const hit = world.castRay(ray, 5, true, undefined, GROUPS.ray);
     return hit ? hit.timeOfImpact : Infinity;
   }
-  const { box } = CFG, lim = { x0: -box.hx + 0.2, x1: box.hx - 0.2, z0: -box.hz + (box.shelf ?? 0) + 0.2, z1: box.hz - 0.2 };
+  // 左右の移動範囲: 壁から 0.2、2本爪は開いたアームがガラスに当たらないだけ空ける
+  const { box } = CFG, mx = Math.max(0.2, armGeom().reach + 0.03), lim = { x0: -box.hx + mx, x1: box.hx - mx, z0: -box.hz + (box.shelf ?? 0) + 0.2, z1: box.hz - 0.2 };
 
   // ── 状態表 ───────────────────────────────────────────────────────
   //   input = { b1, b2 }（押しっぱなし中 true）。実機同様: ①横 → ②奥 の一回きり操作
