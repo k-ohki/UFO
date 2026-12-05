@@ -1,0 +1,20 @@
+{
+  "id": "teacup",
+  "name": "ティーカップ",
+  "size": 0.2,
+  "color": "#d8c8b8",
+  "upright": true,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "hull",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets: DiffuseTransmissionTeacup (Polyhaven.com, Eric Chadwick)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DiffuseTransmissionTeacup",
+    "license": "CC0-1.0",
+    "file": "DiffuseTransmissionTeacup.glb"
+  }
+}

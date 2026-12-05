@@ -4,6 +4,7 @@
 //        [--generator Meshy] [--prompt "..."] [--url https://...] [--up=+y] [--front=-z]（- で始まる値は = で繋ぐ）
 //        [--collider auto|spheres|hull] [--max-parts 12] [--tris 8000] [--texture 1024]
 //        [--color #rrggbb] [--machines std,big] [--upright true|false] [--density-scale 1]
+//        [--exclude Fabric]   ← 名前（正規表現）に合うノード/メッシュを捨てる（下敷きの布・台座など）
 //
 //   フォルダを渡すと、中の *.glb（または *.gltf）と prize.json（生成AIに一緒に書かせたもの）を読む。
 //   コマンドの引数 > 入力の prize.json > 既存の prizes/<id>/prize.json > 既定値 の順で優先。
@@ -24,7 +25,7 @@ import { renderPreview } from './preview.mjs';
 import { checkPrize } from './prize-check.mjs';
 
 const { values: a, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries(
-  ['id', 'name', 'size', 'license', 'generator', 'prompt', 'url', 'up', 'front', 'collider', 'max-parts', 'tris', 'texture', 'color', 'machines', 'upright', 'density-scale']
+  ['id', 'name', 'size', 'license', 'generator', 'prompt', 'url', 'up', 'front', 'collider', 'max-parts', 'tris', 'texture', 'color', 'machines', 'upright', 'density-scale', 'exclude']
     .map((k) => [k, { type: 'string' }])) });
 const die = (msg) => { console.error('✗ ' + msg); process.exit(1); };
 if (!positionals[0]) die('使い方: pnpm prize:add <model.glb | フォルダ> --id <id> --license <SPDX>（詳しくは docs/prize-pipeline.md）');
@@ -51,6 +52,7 @@ const m = {
   densityScale: pick('densityScale', a['density-scale'], Number),
   upright: pick('upright', a.upright, bool) ?? true,
   machines: pick('machines', a.machines, (v) => v.split(',')),
+  exclude: pick('exclude', a.exclude),
   model: 'model.glb',
   up: pick('up', a.up) ?? '+y', front: pick('front', a.front) ?? '+z',
   collider: { mode: a.collider ?? given.collider?.mode ?? prev.collider?.mode ?? 'auto',
@@ -81,6 +83,11 @@ const doc = await io.read(input);
 const root = doc.getRoot();
 for (const an of root.listAnimations()) an.dispose();       // 景品は静止物。アニメ・スキンは使わない
 for (const sk of root.listSkins()) sk.dispose();
+const exclude = a.exclude ?? given.exclude ?? prev.exclude;
+if (exclude) {
+  const re = new RegExp(exclude, 'i');
+  for (const n of root.listNodes()) if (re.test(n.getName()) || (n.getMesh() && re.test(n.getMesh().getName()))) { console.log(`  除外: ${n.getName()}`); n.dispose(); }
+}
 await doc.transform(prune(), dedup(), flatten(), join(), weld());
 const countTris = () => root.listMeshes().reduce((s, me) => s + me.listPrimitives().reduce((t, p) => t + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0), 0);
 const tris0 = countTris();
@@ -161,7 +168,7 @@ fs.writeFileSync(colFile, JSON.stringify({
 
 // マニフェスト（読みやすい順に並べる。undefined は書かない）
 const manifest = JSON.parse(JSON.stringify({ id: m.id, name: m.name, size: m.size, color: m.color, densityScale: m.densityScale, upright: m.upright,
-  machines: m.machines, model: m.model, up: m.up, front: m.front, collider: m.collider, source: m.source }));
+  machines: m.machines, exclude: m.exclude, model: m.model, up: m.up, front: m.front, collider: m.collider, source: m.source }));
 fs.writeFileSync(new URL('prize.json', outDir), JSON.stringify(manifest, null, 2) + '\n');
 
 await renderPreview({ pos, idx: raw.idx, parts: col.parts, out: new URL('preview.png', outDir), color: m.color });

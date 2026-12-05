@@ -1,0 +1,20 @@
+{
+  "id": "fox",
+  "name": "きつね",
+  "size": 0.32,
+  "color": "#483818",
+  "upright": true,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "auto",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets: Fox — Model: PixelMannen (CC0), Rigging & Animation: tomkranis (CC-BY 4.0), glTF conversion: @AsoboStudio and @scurest (CC-BY 4.0)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox",
+    "license": "CC-BY-4.0",
+    "file": "Fox.glb"
+  }
+}

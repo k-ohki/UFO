@@ -1,0 +1,19 @@
+{
+  "id": "penguin",
+  "name": "ペンギン",
+  "size": 0.3,
+  "color": "#ffffff",
+  "upright": true,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "auto",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Claude（tools/sdf-model.mjs で生成、形は prizes/penguin/sdf.json）",
+    "license": "CC0-1.0",
+    "file": "penguin.glb"
+  }
+}

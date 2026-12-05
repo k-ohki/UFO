@@ -49,10 +49,26 @@ UFOキャッチャーの景品「<例: ひつじのぬいぐるみ>」を、単�
   ["cylinder",[半高,半径],[x,y,z]] / ["cuboid",[半幅,半高,半奥],[x,y,z]]
 - 見た目だけの飾り（目・鼻・模様）: 末尾に {"deco": true, "color": "#rrggbb"} を付ける。cone [高さ,半径] / torus [半径,太さ] も使える
 - 傾けるときは {"rot": {"x":…, "y":…, "z":…, "w":…}}（クォータニオン）
-- 例は prizes/usagi/prize.json
+- 例は docs/prize-pipeline.md §3
 
 { "id": "…", "name": "…", "size": 0.3, "color": "#…", "upright": true, "parts": [ … ],
   "source": { "generator": "<LLM 名>", "prompt": "<この依頼文>", "license": "CC0-1.0" } }
 ```
 
 A の場合は `prizes/<id>/prize.json` に置くだけでよい（`pnpm prize:check <id>` で確認）。
+
+## C: ぬいぐるみの形を JSON で作ってもらう（LLM のみで可。曲面になる）
+
+```
+UFOキャッチャーのぬいぐるみ「<例: うさぎ。座った姿勢、長い耳、丸いしっぽ>」の形を、下の sdf.json の形式で書いてください。
+楕円体・球・カプセル・丸い円錐を、なめらかにつないで1つの曲面にします（docs/prize-pipeline.md §4.1）。
+
+- 座標: Y が上、+Z が正面。単位 m。高さ約 0.3
+- 胴・頭など大きな部分を先に、目・鼻・模様を後に。大きな部分は "k": 0.02〜0.04、目・鼻は "k": 0
+- 目・鼻は、頭の表面から半分くらい出るように置く
+- 例は prizes/shiba/sdf.json
+
+{ "res": 112, "sheen": "#ffffff", "parts": [ … ] }
+```
+
+`pnpm prize:sdf sdf.json /tmp/x.glb` → `pnpm prize:add /tmp/x.glb --id … --license CC0-1.0`。

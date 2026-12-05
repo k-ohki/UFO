@@ -1,0 +1,20 @@
+{
+  "id": "bottle",
+  "name": "水筒",
+  "size": 0.3,
+  "color": "#b8b868",
+  "upright": false,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "hull",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets: WaterBottle (Microsoft)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/WaterBottle",
+    "license": "CC0-1.0",
+    "file": "WaterBottle.glb"
+  }
+}

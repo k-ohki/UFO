@@ -47,7 +47,7 @@ const CFG = {
   prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
   prizeScale: 1,            // prizes/ の景品をこの台で何倍にするか（台の大きさに合わせる）
   // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
-  lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご', 'ねこ', 'ドリンク', 'お菓子', 'フィギュア'].map((kind) => ({ kind, n: 2 })),
+  lineup: [{ kind: 'メンダコ', n: 2 }],   // 他の景品は prizes/ から（applyMachine が混ぜる）
   theme: { body: '#e9407a', title: 'CLAW LAB', sub: 'メンダコ 入荷しました' },
 };
 
@@ -95,8 +95,8 @@ const MACHINES = {
         motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
       },
       play: { grip: 8, gripMax: 16, hold: 0.6, friction: 0.9 },
-      prize: { density: 20 }, prizeScale: 2,
-      lineup: BASE_CFG.lineup.map((l) => ({ ...l, n: 1, scale: 2 })),
+      prize: { density: 20, pick: 13 }, prizeScale: 2,   // pick: 並ぶ個数。メンダコ＋prizes/ の景品から選ぶ
+      lineup: [{ kind: 'メンダコ', n: 1, scale: 2 }],
     },
   },
 };
@@ -435,8 +435,6 @@ function createPhysics(R, seed = 1) {
   //   物理パーツ(deco無し)＝当たり判定 / deco パーツ＝見た目だけ
   const eyes = (y, z, gap = 0.03, r = 0.012) => [-1, 1].map((sx) => ['ball', [r], [sx * gap, y, z], { deco: true, color: '#1b1530' }]);
   const CATALOG = [
-    { name: 'くま', color: '#b0763f', parts: [['ball', [0.12], [0, 0, 0]], ['ball', [0.085], [0, 0.17, 0]],
-      ['ball', [0.035], [0.065, 0.24, 0]], ['ball', [0.035], [-0.065, 0.24, 0]], ...eyes(0.18, 0.078)] },
     // メンダコ: 剛体ではなく「軟体(SoftBody)」。綿入りの布袋を、形状維持(shape matching)＋
     //   体積保存＋柔らかいバネで近似する。parts は見た目の飾りだけ（表面の粒子に貼り付く）
     //   形は実物のぬいぐるみに寄せた縦長の「豆形」: 高さ≒幅の1.5倍、上に小さな耳ヒレ、離れた点目
@@ -453,38 +451,6 @@ function createPhysics(R, seed = 1) {
             return ['ball', [0.013], [sx * x, y, onFace(x, y, 0)], { deco: true, scale: [1.3, 0.7, 0.4], color: cheek }]; }) : []),
         ];
       } },
-    { name: 'ボール', color: '#3a7bf2', parts: [['ball', [0.12], [0, 0, 0]]] },
-    // ペンギン: カプセル1本が物理。腹・くちばし・目は deco
-    { name: 'ペンギン', color: '#26324a', parts: [['capsule', [0.07, 0.09], [0, 0, 0]],
-      ['ball', [0.072], [0, -0.02, 0.035], { deco: true, scale: [1, 1.3, 0.8], color: '#f4f4f4' }],
-      ['cone', [0.05, 0.022], [0, 0.07, 0.1], { deco: true, rot: X(Math.PI / 2), color: '#ffb020' }],
-      ...eyes(0.1, 0.075, 0.03)] },
-    { name: 'カプセル', color: '#2fbf8a', parts: [['capsule', [0.08, 0.095], [0, 0, 0]]] },
-    // ドーナツ: 凹形状は凸の和で近似（球8個のリング）。見た目はトーラス
-    { name: 'ドーナツ', color: '#d9a066', parts: [
-      ...Array.from({ length: 8 }, (_, i) => { const t = (i / 8) * Math.PI * 2;
-        return ['ball', [0.045], [Math.cos(t) * 0.1, 0, Math.sin(t) * 0.1], {}]; }),
-      ['torus', [0.1, 0.045], [0, 0, 0], { deco: true, rot: X(Math.PI / 2) }],
-      ['torus', [0.1, 0.03], [0, 0.022, 0], { deco: true, rot: X(Math.PI / 2), scale: [1, 1, 0.7], color: '#f57fb0' }]] },
-    { name: '箱', color: '#ff8a3d', parts: [['cuboid', [0.1, 0.08, 0.1], [0, 0, 0]]] },
-    { name: 'ひよこ', color: '#ffd23f', parts: [['ball', [0.095], [0, 0, 0]],
-      ['cone', [0.04, 0.02], [0, 0.0, 0.105], { deco: true, rot: X(Math.PI / 2), color: '#ff8a1f' }],
-      ...eyes(0.03, 0.085, 0.035)] },
-    { name: 'だんご', color: '#f5a3c0', parts: [['ball', [0.075], [-0.12, 0, 0]], ['ball', [0.075], [0, 0, 0]], ['ball', [0.075], [0.12, 0, 0]]] },
-    // ねこ: くまと同じ「胴＋頭」の球2個。三角の耳・鼻は deco
-    { name: 'ねこ', color: '#f2efe9', parts: [['ball', [0.11], [0, 0, 0]], ['ball', [0.085], [0, 0.16, 0]],
-      ...[-1, 1].map((sx) => ['cone', [0.06, 0.03], [sx * 0.05, 0.24, 0], { deco: true, rot: Z(-sx * 0.35), color: '#f2a65a' }]),
-      ['ball', [0.01], [0, 0.15, 0.084], { deco: true, color: '#f07b9a' }], ...eyes(0.175, 0.076, 0.032)] },
-    // ペットボトル飲料: 本体とキャップの円柱2本が物理。ラベルは少し太い円柱の deco
-    { name: 'ドリンク', color: '#cfe9f7', parts: [['cylinder', [0.11, 0.045], [0, 0, 0]], ['cylinder', [0.018, 0.022], [0, 0.128, 0], { color: '#ffffff' }],
-      ['cylinder', [0.045, 0.047], [0, -0.01, 0], { deco: true, color: '#e94b3c' }]] },
-    // お菓子の袋: 物理は薄い直方体。空気で膨らんだ見た目は潰した球、上下のギザギザ(シール)は deco
-    { name: 'お菓子', color: '#f2c12e', parts: [['cuboid', [0.1, 0.13, 0.035], [0, 0, 0]],
-      ['ball', [0.11], [0, 0, 0], { deco: true, scale: [0.95, 1.12, 0.38] }],
-      ...[-1, 1].map((sy) => ['cuboid', [0.1, 0.012, 0.012], [0, sy * 0.13, 0], { deco: true, color: '#d9a400' }]),
-      ['cuboid', [0.07, 0.03, 0.002], [0, 0, 0.043], { deco: true, color: '#e8312f' }]] },
-    // フィギュア箱: ただの直方体に、絵文字を描いたテクスチャを貼っただけの手抜き景品（emoji は View が解釈）
-    { name: 'フィギュア', color: '#7b5cff', parts: [['cuboid', [0.085, 0.12, 0.06], [0, 0, 0], { emoji: '🤖' }]] },
     // prizes/ から来た景品。parts は当たり判定（GLB があれば仮表示も兼ねる）、model は View が読む GLB
     ...PACK,
   ];
