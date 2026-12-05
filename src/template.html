@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UFOキャッチャー物理ラボ</title>
+<!-- three と、その拡張(GLTFLoader)が内部で import 'three' するための対応表 -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
 <style>
@@ -217,7 +219,8 @@ details.src pre{margin:0;max-height:70vh;font-size:13px;line-height:1.55;backgro
 // │ §0〜§4 は描画APIに触れない＝ヘッドレス実行・単体テスト可能            │
 // └──────────────────────────────────────────────────────────────────┘
 import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs';
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /*SIM*/
 
@@ -253,8 +256,29 @@ function createView(el, phys) {
       : p.shape === 'cylinder' ? new THREE.CylinderGeometry(d[1], d[1], d[0] * 2, 24)
       : p.shape === 'torus' ? new THREE.TorusGeometry(d[0], d[1], 14, 32)      // deco 専用
       : p.shape === 'cone' ? new THREE.ConeGeometry(d[1], d[0], 16)            // deco 専用
+      : p.shape === 'hull' ? hullGeo(d, p.idx)                                 // prizes/ の凸包（三角形は取り込みツールが計算済み）
       : new THREE.BoxGeometry(d[0] * 2, d[1] * 2, d[2] * 2);
   };
+  const hullGeo = (pts, idx) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
+    g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  // prizes/ の GLB: URL ごとに1回だけ読み、景品ごとに複製する。読めない環境(file:// 等)では当たり判定の仮表示のまま
+  const gltfLoader = new GLTFLoader(), models = new Map();
+  const loadModel = (url) => {
+    if (!models.has(url)) models.set(url, gltfLoader.loadAsync(url).then((g) => g.scene).catch((err) => { console.warn('GLB を読めません', url, err.message); return null; }));
+    return models.get(url);
+  };
+  function attachModel(e, g) {
+    loadModel(e.model.url).then((src) => {
+      if (!src || groups.get(e) !== g) return;             // 読めない / その間に獲得されて消えた
+      const m = src.clone(true); m.scale.setScalar(e.model.scale);
+      m.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+      for (const c of g.children) c.visible = false;      // 仮表示（当たり判定の形）を隠す
+      g.add(m);
+    });
+  }
   const mats = new Map();
   const mat = (p) => {
     const key = p.color + (p.glass ? 'g' : '');
@@ -347,7 +371,9 @@ function createView(el, phys) {
       m.castShadow = !p.glass; m.receiveShadow = true;
       g.add(m);
     }
-    scene.add(g); groups.set(e, g); return g;
+    scene.add(g); groups.set(e, g);
+    if (e.model) attachModel(e, g);
+    return g;
   }
 
   // 物理を持たない筐体の外装は §5a にまとめた。View は返されたハンドルだけ動かす
