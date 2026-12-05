@@ -18,7 +18,11 @@ const CFG = {
     home: { x: -0.78, z: 0.58 }, topY: 1.75, minY: 0.42,
     speedXZ: 0.45, speedY: 0.55,
     hubR: 0.1, hubHalfH: 0.06, pivotR: 0.085,
-    fingers: 3, fingerR: 0.018, fingerDensity: 300,
+    fingers: 2, fingerR: 0.018, fingerDensity: 300,   // アームの本数。既定は2本、3本は整備パネルで選べる
+    // 本数ごとの指の作り。spread: 指の半幅 ÷ 指の長さ（0なら棒1本）、start: 1本目の向き[rad]
+    //   2本: 実機の2本爪と同じく左右(±x)に開く幅広のU字フレーム（平行な2本の棒＋先端の爪）
+    //   3本: 細い棒を120°おきに。1本目を手前(+z)に
+    arms: { 2: { spread: 0.3, start: 0 }, 3: { spread: 0, start: Math.PI / 2 } },
     // 指の形状（指ローカル平面: u=外向き, v=上向き）。この折れ線がカプセル列になる
     fingerPath: [[0, 0], [0.05, -0.25], [-0.03, -0.34]],
     openAngle: 0.55, closeAngle: -0.45, limits: [-0.7, 0.85],
@@ -87,9 +91,10 @@ function deepMerge(dst, src) {
   for (const [k, v] of Object.entries(src)) isObj(v) && isObj(dst[k]) ? deepMerge(dst[k], v) : (dst[k] = structuredClone(v));
   return dst;
 }
-function applyMachine(id) {
+// over: 機種の上にさらに重ねる差分（例: 整備パネルで選んだアーム本数 { claw: { fingers: 3 } }）
+function applyMachine(id, over = {}) {
   for (const k of Object.keys(CFG)) delete CFG[k];
-  deepMerge(Object.assign(CFG, structuredClone(BASE_CFG)), MACHINES[id].cfg);  // CFG の参照は不変のまま中身だけ差し替え
+  deepMerge(deepMerge(Object.assign(CFG, structuredClone(BASE_CFG)), MACHINES[id].cfg), over);  // CFG の参照は不変のまま中身だけ差し替え
 }
 
 // 衝突グループ: 32bit = 上位16bit「自分の所属」| 下位16bit「衝突相手のマスク」
@@ -316,7 +321,7 @@ function createPhysics(R, seed = 1) {
     return spawn({ type: 'fixed', pos: { x: 0, y: 0, z: 0 }, parts, role: 'machine', friction: 0.6, cg: GROUPS.machine });
   }
 
-  // ── クレーン: キネマティックなハブ + 動的な指3本を回転ジョイントで接続 ──
+  // ── クレーン: キネマティックなハブ + 動的な指(既定2本)を回転ジョイントで接続 ──
   //   ハブ = 位置を直接指定する「キネマティック剛体」（無限質量。景品に押し負けない）
   //   指   = 動的剛体。ジョイントモーターがトルクで開閉 → 掴む力が"物理量"になる
   function buildClaw() {
@@ -328,19 +333,23 @@ function createPhysics(R, seed = 1) {
           { shape: 'cuboid', dims: [k.hubR * 0.55, k.hubR * 0.22, 0.012], at: [0, k.hubHalfH + k.hubR * 0.32, k.hubR * 1.08], rot: X(-0.35), color: '#f2d43a', deco: true },
           { shape: 'torus', dims: [k.hubR * 1.02, k.hubR * 0.1], at: [0, -k.hubHalfH * 0.4, 0], rot: X(Math.PI / 2), color: '#c9ced6', deco: true }] : [])],
       role: 'hub', cg: GROUPS.hub });
-    const fingers = [];
+    const fingers = [], style = k.arms[k.fingers] ?? { spread: 0, start: Math.PI / 2 };
+    const len = Math.max(...k.fingerPath.map(([, v]) => -v)), w = style.spread * len; // w: 指の半幅
     for (let i = 0; i < k.fingers; i++) {
-      const a = Math.PI / 2 + (i * 2 * Math.PI) / k.fingers;     // 1本目を手前(+z)に
+      const a = style.start + (i * 2 * Math.PI) / k.fingers;
       const out = { x: Math.cos(a), y: 0, z: Math.sin(a) };      // 外向き
       const tangent = { x: -Math.sin(a), y: 0, z: Math.cos(a) }; // 回転軸
       // 2D折れ線 → 3D カプセル列。カプセルはローカルY軸方向なので Y→線分方向 へ回す
-      const pts = k.fingerPath.map(([u, v]) => ({ x: out.x * u, y: v, z: out.z * u }));
-      const parts = [];
-      for (let j = 0; j < pts.length - 1; j++) {
-        const seg = V.sub(pts[j + 1], pts[j]), mid = V.lerp(pts[j], pts[j + 1], 0.5);
+      //   幅があるときは回転軸方向に ±w ずらした2本の棒にし、先端どうしを爪(横棒)でつなぐ
+      const parts = [], seg3 = (p, q) => {
+        const seg = V.sub(q, p), mid = V.lerp(p, q, 0.5);
         parts.push({ shape: 'capsule', dims: [V.len(seg) / 2, k.fingerR], at: [mid.x, mid.y, mid.z],
           rot: Q.fromTo({ x: 0, y: 1, z: 0 }, V.norm(seg)), color: '#dfe3ea' });
-      }
+      };
+      const rail = (o) => k.fingerPath.map(([u, v]) => ({ x: out.x * u + tangent.x * o, y: v, z: out.z * u + tangent.z * o }));
+      const rails = w > 0 ? [rail(-w), rail(w)] : [rail(0)];
+      for (const pts of rails) for (let j = 0; j < pts.length - 1; j++) seg3(pts[j], pts[j + 1]);
+      if (w > 0) seg3(rails[0].at(-1), rails[1].at(-1));
       const anchor = { x: out.x * k.pivotR, y: -k.hubHalfH, z: out.z * k.pivotR };
       const hp = hub.body.translation();
       const f = spawn({ type: 'dynamic', pos: V.add(hp, anchor), parts, role: 'finger',
