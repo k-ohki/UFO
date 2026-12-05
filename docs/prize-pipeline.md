@@ -1,29 +1,37 @@
-# 景品追加パイプライン 仕様（提案・未実装）
+# 景品追加パイプライン
 
-別の AI（3D生成AI・LLM）で作った景品を、**フォルダを1つ置いて1コマンド**でリポジトリに追加できるようにする。
+別の AI（3D生成AI・LLM）で作った景品を、**フォルダを1つ置いて1コマンド**で追加する仕組み。
 
-## 1. 目標と方針
+```sh
+pnpm prize:add ~/Downloads/shiba.glb --id shiba --name しばいぬ --size 0.26 --license CC0-1.0 --generator Meshy
+pnpm prize:check          # prizes/ の全景品を検査
+pnpm build                # index.html に埋め込む
+ONLY=shiba pnpm test:grab std 6   # その景品だけを並べて掴みやすさを測る
+```
+
+## 1. 方針
 
 | 目標 | 方針 |
 | --- | --- |
 | 複雑な形状をそのまま使える | 見た目は **glTF 2.0 (.glb)** をそのまま描画する |
-| 物理を軽く安定に保つ | 当たり判定は既存と同じ「単純形状の組み合わせ」に**自動変換**する（見た目≠当たり判定、§2 の deco の考え方の延長） |
-| どの AI でも作れる | 入口を2段用意する（A: 形状プリミティブの JSON だけ / B: GLB メッシュ） |
-| 既存の設計を壊さない | 物理層(sim.js)は Three.js にも GLB にも依存しない。Node のテストはそのまま動く |
-| `index.html` 単体でも動く | GLB を読めない環境（file:// など）では当たり判定の形を色付きで描く（現状の見た目に戻るだけ） |
+| 物理を軽く安定に保つ | 当たり判定は既存と同じ「単純形状の組み合わせ」に**自動変換**する（見た目≠当たり判定。§2 の deco の考え方の延長） |
+| どの AI でも作れる | 入口は2つ。**A**: 形状プリミティブの JSON だけ（LLM で作れる）／**B**: GLB メッシュ（3D生成AI） |
+| 既存の設計を壊さない | 物理層(sim.js)は GLB を読まない。当たり判定の JSON だけを使うので Node のテストもそのまま動く |
+| `index.html` 単体でも動く | GLB を読めない環境（file:// で開いた等）では当たり判定の形を景品の色で描く |
 
 ## 2. フォルダ構成
 
 ```
-prizes/
-  shiba/                 ← 景品1つ = フォルダ1つ。フォルダ名 = id（英小文字・数字・-）
-    prize.json           ← マニフェスト（必須）
-    model.glb            ← 見た目（B の場合のみ）。ツールが正規化・軽量化したもの
-    collider.json        ← 当たり判定（ツールが生成。手書きで上書きしてもよい）
-    source/              ← 元ファイル置き場（任意・.gitignore 推奨）
-docs/prize-prompt.md     ← 生成AIに渡すプロンプト雛形
-tools/prize-add.mjs      ← 取り込みツール
-tools/prize-pack.mjs     ← prizes/ を読んで PRIZE_PACK を作る（build とテストで共用）
+prizes/<id>/             景品1つ = フォルダ1つ。id は英小文字・数字・-
+  prize.json             マニフェスト（必須）
+  model.glb              見た目（B のみ）。ツールが正規化・軽量化したもの（1MB 目安、上限 1.5MB）
+  collider.json          当たり判定（B のみ。ツールが生成）
+  preview.png            正面・横・上のシルエット＋当たり判定（赤）。PR レビュー用
+tools/prize-add.mjs      取り込み（正規化・軽量化・当たり判定生成・プレビュー・検査）
+tools/prize-check.mjs    検査（形式・大きさ・落下テスト）
+tools/prize-pack.mjs     prizes/ → PRIZE_PACK（build とテストで共用）
+tools/collider.mjs       メッシュ → 凸包 / 球の詰め合わせ
+docs/prize-prompt.md     生成AIへの依頼文の雛形
 ```
 
 ## 3. マニフェスト `prize.json`
@@ -31,85 +39,94 @@ tools/prize-pack.mjs     ← prizes/ を読んで PRIZE_PACK を作る（build �
 ```jsonc
 {
   "id": "shiba",                 // フォルダ名と一致
-  "name": "しばいぬ",              // 画面に出る名前（GET! の表示）
-  "size": 0.26,                  // 最長辺 [m]。scale=1（標準台）のときの大きさ
-  "color": "#d9a066",            // 当たり判定だけで描くときの色
-  "density": 40,                 // 省略時は台の既定値
-  "model": "model.glb",          // B のみ。省略なら A（プリミティブだけ）
-  "up": "+y", "front": "+z",     // 元モデルの軸。ツールが Y-up / +Z 正面に揃える
-  "collider": {
-    "mode": "auto",              // auto | spheres | hull | manual
-    "maxParts": 12               // 球の最大個数（物理コストの上限）
-  },
-  "lineup": ["std"],             // どの台に並べるか（省略時は「AIプライズ」台だけ）
-  "source": {                    // 出どころの記録（必須）
-    "generator": "TRELLIS / Meshy / Tripo / 手作業 など",
-    "prompt": "生成に使ったプロンプトや参照画像の説明",
-    "license": "CC0-1.0",        // 必須。SPDX 表記
-    "url": "参照元URL（あれば）"
+  "name": "しばいぬ",              // GET! に出る名前
+  "size": 0.26,                  // 最長辺 [m]。0.03〜0.6。台ごとに prizeScale 倍される（std ×2, big ×3）
+  "color": "#d9a066",            // 仮表示の色（GLB があるときは省略可。ツールがテクスチャの代表色を入れる）
+  "densityScale": 1,             // 重さの倍率（台の既定密度に掛ける）。省略可
+  "upright": true,               // true: 正面を手前にして立てて置く / false: ランダムな向き
+  "machines": ["std", "big"],    // 並べる台。省略で全台
+  "model": "model.glb",          // B のみ
+  "up": "+y", "front": "+z",     // 元モデルの軸（ツールが Y-up / +Z 正面に揃える）
+  "collider": { "mode": "auto", "maxParts": 12 },  // auto | spheres | hull | manual
+  "source": {                    // 出どころ（license は必須）
+    "generator": "Meshy-5", "prompt": "…", "license": "CC0-1.0", "url": "…", "file": "shiba.glb"
   }
 }
 ```
 
-A（プリミティブだけ）の場合は `model` を書かず、既存カタログと同じ形式で `parts` を直接書く:
-`"parts": [["ball",[0.12],[0,0,0]], ["ball",[0.035],[0.06,0.24,0],{"deco":true,"color":"#1b1530"}]]`
-→ LLM だけで作れる。形状は ball / capsule / cylinder / cuboid（物理）＋ cone / torus（deco）。
+**A（プリミティブだけ）** は `model` の代わりに、既存カタログと同じ形式の `parts` を書く（例: `prizes/usagi/`）。
 
-## 4. 取り込みツール `pnpm prize:add <model.glb|.gltf> --id shiba --name しばいぬ --size 0.26 --license CC0-1.0`
+```json
+"parts": [["ball", [0.11], [0, 0, 0]],
+          ["capsule", [0.05, 0.022], [0.035, 0.27, 0], { "rot": { "x": 0, "y": 0, "z": -0.13, "w": 0.99 } }],
+          ["ball", [0.012], [0.032, 0.17, 0.077], { "deco": true, "color": "#c2185b" }]]
+```
 
-1. **読み込み**: `@gltf-transform/core` で GLB/glTF を読む（OBJ/FBX は対象外。生成AIはほぼ GLB を出力できる）
-2. **正規化**: 軸を Y-up・+Z 正面に回転 → 最長辺を `size` に拡縮 → 原点を**バウンディングボックス中心**へ
-3. **軽量化**: weld → dedup → simplify（meshoptimizer、目標 8,000 三角形）→ テクスチャ最大 1024px → 単一メッシュ・単一マテリアルに統合。目安 **1 景品 1MB 以下**
-4. **当たり判定の生成**（`collider.json`）
-   - `hull`: 頂点群をそのまま Rapier の `convexHull` に渡す（箱・ボトル・フィギュア箱向け。1形状で最軽量）
-   - `spheres`: メッシュを 32³ 程度にボクセル化 → 距離変換 → 「内部で最も深い点に最大の球を置き、覆った部分を除く」を繰り返し、体積の 90% を覆うか `maxParts` に達したら終了（ぬいぐるみ・動物など凹んだ形向け）
-   - `auto`: メッシュ体積 ÷ 凸包体積 ≥ 0.85 なら `hull`、それ未満なら `spheres`
-   - `manual`: 生成しない（手書きの `parts` を使う）
-5. **プレビュー**: 当たり判定を半透明で重ねた PNG を `prizes/<id>/preview.png` に出力（PR レビュー用）
-6. **検証**（`pnpm prize:check` でも単独実行）
-   - スキーマ・ライセンス必須項目、id 重複、ファイルサイズ
-   - 当たり判定の外接箱が見た目の外接箱の ±15% 以内
-   - **落下テスト**: 標準台に1個落として settle → 床を抜けない・8秒以内に眠る
-   - **把持テスト**（任意）: `pnpm test:grab pack 8` で持ち上げ率を表示
+- 形状: `ball [半径]` / `capsule [半長, 半径]` / `cylinder [半高, 半径]` / `cuboid [半幅x, 半高y, 半奥z]`（以上は当たり判定）、`cone [高さ, 半径]` / `torus [半径, 太さ]`（`deco: true` 必須、見た目だけ）
+- 座標は景品の中心が原点、Y が上、+Z が正面。単位 m（scale=1 のとき）
 
-## 5. ランタイムの変更
+## 4. 取り込み `pnpm prize:add <model.glb | フォルダ> [オプション]`
 
-- `tools/prize-pack.mjs` が `prizes/*/prize.json + collider.json` をまとめて `PRIZE_PACK`（JSON）にする。
-  `build.mjs` は sim.js の前に `const PRIZE_PACK = [...]` を埋め込み、`test/load-sim.mjs` も同じ関数を使う
-- **sim.js**: `CATALOG` の末尾に `PRIZE_PACK` を追加。物理は当たり判定のパーツだけを使う（GLB は読まない）。
-  `hull` 形状を `colliderDesc` に追加（`R.ColliderDesc.convexHull(points)`）
-- **機種**: `lineup` に台の id がある景品をその台に自動で並べる（台の `prizeScale` 倍）。さらに全景品を並べる「AIプライズ」台を追加
-- **template.html**: importmap で three の GLTFLoader を CDN から読み込む。景品に `model` があれば非同期で読み込み、読めたら当たり判定の仮表示と差し替え。読めなければ仮表示のまま
-- 整備パネルの「当たり判定を表示」で、モデルと当たり判定のズレを確認できる（既存機能）
+フォルダを渡すと中の `*.glb` と `prize.json`（生成AIに一緒に書かせたもの）を読む。
+値の優先順位: コマンド引数 ＞ 入力フォルダの prize.json ＞ 既存の prizes/<id>/prize.json ＞ 既定値。
 
-## 6. 3Dモデルの入手方法（Web の情報を使う）
+| オプション | 既定 | |
+| --- | --- | --- |
+| `--id` `--name` `--size` `--license` | ファイル名 / id / 0.25 / なし(必須) | |
+| `--generator` `--prompt` `--url` | | 出どころの記録 |
+| `--up=+y` `--front=-z` | +y / +z | `-` で始まる値は `=` で繋ぐ |
+| `--collider` `--max-parts` | auto / 12 | |
+| `--tris` `--texture` | 8000 / 1024 | 三角形の上限、テクスチャの最大辺 |
+| `--color` `--machines std,big` `--upright false` `--density-scale 1.5` | | マニフェストへ |
+
+処理の流れ:
+
+1. **読み込み**: アニメーション・スキンを捨て、ノードを平らにして結合（`@gltf-transform`）
+2. **軽量化**: 頂点の統合 → 三角形を `--tris` まで削減（meshoptimizer）→ テクスチャを WebP・最大 `--texture` px に（sharp）。1MB を超えたらテクスチャを半分にしてやり直す
+3. **正規化**: 軸を揃え、最長辺を `size` に、外接箱の中心を原点に。頂点は書き換えず、ルートノードの変換として書き込む（劣化しない）
+4. **当たり判定**（`collider.json`）
+   - `hull`: 凸包1つ（最大256点）。箱・ボトル・果物など
+   - `spheres`: 40マス程度にボクセル化（3軸のレイの偶奇で多数決＝穴の空いた AI メッシュにも強い）→ 距離変換 → 「まだ覆われていない最も深い点に最大の球」を繰り返す。体積の90%を覆うか `maxParts` 個で終了。小さすぎる部分（ヒレ・紐）は無視
+   - `auto`: 中身の体積 ÷ 凸包の体積 ≥ 0.8 なら hull、未満なら spheres
+   - `manual`: 既存の collider.json を手で直したものとしてそのまま使う
+5. **プレビュー** `preview.png` と **検査**（下記）
+
+## 5. 検査 `pnpm prize:check [id …]`
+
+- 形式: 必須項目・ライセンス・id とフォルダ名・形状名・パーツ数（当たり判定24個まで）・GLB サイズ
+- 大きさ: 当たり判定の外接箱 ÷ 見た目の外接箱。0.4 未満か 1.3 超は NG、0.7 未満は注意（細い部分は掴めない）
+- 落下テスト: 各台にその景品1個だけを置いて開店準備を回し、床を抜けない・取り出し口に落ちないこと（静止しないのは注意）
+- 不正な景品は build 時に警告してスキップする（1個の不良で台全体が起動しなくなるのを防ぐ）
+
+## 6. ランタイム
+
+- `build.mjs` / `test/load-sim.mjs` が `PRIZE_PACK`（当たり判定と見た目の URL）を sim.js の前に埋め込む
+- 台に並ぶ個数は変えず、補充のたびに既存の景品と `prizes/` の景品から**ランダムに選ぶ**（`CFG.prize.pick`）
+- `prizes/` の景品は回転に減衰を掛け、質量に下限（外接立方体の15%ぶん）を設ける。薄い・細長い形が軽すぎて揺れ続けるのを防ぐ
+- 描画: importmap で three の GLTFLoader を読み、`model` があれば非同期で読み込んで仮表示と差し替える
+- 整備パネルの「当たり判定を表示」で、モデルと当たり判定のズレをその場で確認できる
+
+## 7. 3Dモデルの入手方法（Web の情報を使う）
 
 | 方法 | 例 | 向いている景品 |
 | --- | --- | --- |
-| 画像から3D生成 | 商品写真・自作イラスト → TRELLIS / Hunyuan3D（OSS、Hugging Face で試せる）、Meshy・Tripo・Rodin（商用） | ぬいぐるみ・フィギュアなど複雑な形 |
-| テキストから3D生成 | 「丸っこい柴犬のぬいぐるみ、ローポリ、単色に近い」 | 写真がないもの |
-| 既存のフリー素材 | Poly Pizza、Sketchfab（CC ライセンスのもの）、Objaverse | 汎用的な物（箱・ボトル） |
+| 画像から3D生成 | 商品写真・自作イラスト → TRELLIS / Hunyuan3D（OSS、Hugging Face Spaces で試せる）、Meshy・Tripo・Rodin（商用） | ぬいぐるみ・フィギュアなど複雑な形 |
+| テキストから3D生成 | 同上。`docs/prize-prompt.md` の依頼文を使う | 写真がないもの |
+| 既存のフリー素材 | Khronos glTF Sample Assets（CC0 のもの）、Poly Pizza、Sketchfab（CC ライセンス） | 汎用的な物 |
 | LLM がプリミティブで組む | 3章の A 形式 | 単純な形・とりあえず試す |
 
-注意: 実在キャラクター・ブランド品の写真や模型は著作権・商標の問題があるので使わない。`source.license` が無いものは取り込みツールが拒否する。
+- 実在のキャラクター・ブランド品の写真や模型は著作権・商標の問題があるので使わない
+- 生成AIサービスの出力の権利は利用規約による（無料プランは CC BY 等の条件付きのことがある）。`source.license` に正しく書く
 
-## 7. 生成AIへの依頼テンプレート（`docs/prize-prompt.md`）
+## 8. サンプル
 
-> UFOキャッチャーの景品の3Dモデルを1つ作ってください。
-> 形式: GLB（glTF 2.0 バイナリ）／単一オブジェクト、地面・台座・背景なし／Y軸が上、正面が +Z
-> 大きさ: 最長辺 約 26cm 相当／三角形 2万以下、テクスチャ 1024px 以下、PBR
-> 形: 中身の詰まった閉じた形（薄い布や細い紐は太めに）。掴める凹凸があるとよい
-> 併せて prize.json（3章の形式）を、name・size・color・license・prompt を埋めて出力してください。
+| id | 入口 | 当たり判定 | 出どころ |
+| --- | --- | --- | --- |
+| `avocado` | B（GLB） | hull | Khronos glTF Sample Assets（CC0） |
+| `barramundi` | B（GLB） | spheres ×12 | Khronos glTF Sample Assets（CC0） |
+| `usagi` | A（JSON のみ） | 球2＋カプセル2 | Claude が手書き（CC0） |
 
-## 8. 段階的な実装計画
+## 9. 今後の候補
 
-1. **Step 1**: マニフェスト A 形式（プリミティブのみ）＋ PRIZE_PACK ＋ AIプライズ台 ＋ `prize:check`
-2. **Step 2**: GLB 描画（importmap・GLTFLoader・仮表示との差し替え）＋ `hull`
-3. **Step 3**: `prize:add` の正規化・軽量化・`spheres` 自動生成・プレビュー PNG
-4. **Step 4**（任意）: より精密な凸分解（CoACD を Python で呼ぶオプション）、GitHub Actions で PR ごとに `prize:check`
-
-## 9. 決めてほしいこと
-
-- GLB をリポジトリに直接置く（1MB 以下に制限）か、Git LFS を使うか
-- AIプライズ台を新設するか、既存のスタンダード台に混ぜるだけにするか
-- 取り込みツールの依存（@gltf-transform・meshoptimizer、テクスチャ縮小に sharp）を devDependencies に追加してよいか
+- より精密な凸分解（CoACD を Python で呼ぶ `--collider coacd`）
+- GitHub Actions で PR ごとに `pnpm prize:check`

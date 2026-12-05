@@ -10,6 +10,7 @@ Rust 製の物理エンジン [Rapier](https://rapier.rs/)（WebAssembly 版）�
 - アームの強さは **ジョイントモーターの最大トルク [N·m]** そのもの
 - 100円 / 1プレイ、予算 1,000円の財布とクレジット
 - 開店前に裏で物理を進めて落ち着かせるので、景品が落ちる様子は見えません
+- 別の AI で作った景品（GLB の3Dモデル、または形状の JSON）を `prizes/` に追加でき、補充のたびにランダムで並びます
 - 筐体右上の歯車（または `M` キー）で整備パネル: パラメータ調整・当たり判定表示・計測値・コード解説
 
 ## 遊び方
@@ -27,7 +28,10 @@ Rust 製の物理エンジン [Rapier](https://rapier.rs/)（WebAssembly 版）�
 index.html        ビルド済みの単一ファイル（そのまま公開できる）
 src/sim.js        §0〜§4 物理・ルール層（Three.js に依存しない）
 src/template.html §5〜§8 描画・入力・UI・起動（/*SIM*/ に sim.js が入る）
-build.mjs         template.html + sim.js → index.html
+build.mjs         template.html + 景品パック + sim.js → index.html
+prizes/<id>/      追加景品（prize.json・model.glb・collider.json・preview.png）
+tools/            景品の取り込み・検査ツール
+docs/             景品パイプラインの仕様と、生成AIへの依頼文の雛形
 test/             Node.js でのヘッドレステスト
 ```
 
@@ -55,5 +59,21 @@ pnpm test           # 待機中に景品が眠るか + 把持テスト
 pnpm test:grab big 12 12 0.5 3 # 機種・試行数・掴む力・保持率・アーム本数を指定
 ```
 
+## 景品を追加する
+
+別の AI で作った景品を1コマンドで取り込めます。詳細は [docs/prize-pipeline.md](docs/prize-pipeline.md)、生成AIへの依頼文は [docs/prize-prompt.md](docs/prize-prompt.md)。
+
+```sh
+pnpm prize:add ~/Downloads/shiba.glb --id shiba --name しばいぬ --size 0.26 --license CC0-1.0
+pnpm prize:check                    # 形式・大きさ・落下テスト
+pnpm build
+ONLY=shiba pnpm test:grab std 6     # その景品だけで把持テスト
+```
+
+- 3Dモデル（GLB）は向き・大きさを揃えて軽量化し、当たり判定（凸包 or 球の組み合わせ）を自動で作ります
+- 3Dモデルなしで、LLM に形状の組み合わせ（`prize.json` の `parts`）を書かせるだけでも追加できます
+- 追加した景品は両方の台の候補に入り、補充のたびにランダムで選ばれます（並ぶ個数は変わりません）
+
 ライブラリは CDN（jsdelivr）から読み込むため、`index.html` は依存なしで動きます。
-`node_modules` はテスト（Node.js で sim.js を動かす）にだけ使います。
+`node_modules` はテストと景品の取り込みツールにだけ使います。
+3Dモデルは `prizes/` から実行時に読むので、確認は `pnpm serve` で（`index.html` を直接開くと当たり判定の形で表示されます）。

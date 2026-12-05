@@ -1,0 +1,20 @@
+{
+  "id": "avocado",
+  "name": "アボカド",
+  "size": 0.22,
+  "color": "#385818",
+  "upright": true,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "-z",
+  "collider": {
+    "mode": "auto",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets (Microsoft)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Avocado",
+    "license": "CC0-1.0",
+    "file": "Avocado.glb"
+  }
+}

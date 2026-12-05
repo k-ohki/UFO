@@ -1,0 +1,20 @@
+{
+  "id": "barramundi",
+  "name": "バラマンディ",
+  "size": 0.32,
+  "color": "#989888",
+  "upright": false,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "auto",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets (Microsoft)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BarramundiFish",
+    "license": "CC0-1.0",
+    "file": "BarramundiFish.glb"
+  }
+}
