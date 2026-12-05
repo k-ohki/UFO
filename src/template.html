@@ -227,6 +227,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // ════════════════════════════════════════════════════════════════════
 // §5 VIEW ─ Three.js。物理層の Part 記述と snapshot を「読むだけ」
 // ════════════════════════════════════════════════════════════════════
+// prizes/ の GLB: URL ごとに1回だけ読み、景品ごとに複製する（台を組み直しても読み直さない）。
+//   起動直後から全景品を読み始めておく（preloadModels）。読めない環境(file:// 等)では当たり判定の仮表示のまま
+const gltfLoader = new GLTFLoader(), models = new Map();
+const loadModel = (url) => {
+  if (!models.has(url)) models.set(url, gltfLoader.loadAsync(url).then((g) => g.scene).catch((err) => { console.warn('GLB を読めません', url, err.message); return null; }));
+  return models.get(url);
+};
+const preloadModels = () => { for (const p of PRIZE_PACK) if (p.model) loadModel(p.model); };
+
 function createView(el, phys) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -265,14 +274,9 @@ function createView(el, phys) {
     g.setIndex(idx);
     const flat = g.toNonIndexed(); flat.computeVertexNormals(); return flat;   // 面ごとに法線を分けて角を立てる
   };
-  // prizes/ の GLB: URL ごとに1回だけ読み、景品ごとに複製する。読めない環境(file:// 等)では当たり判定の仮表示のまま
-  const gltfLoader = new GLTFLoader(), models = new Map();
-  const loadModel = (url) => {
-    if (!models.has(url)) models.set(url, gltfLoader.loadAsync(url).then((g) => g.scene).catch((err) => { console.warn('GLB を読めません', url, err.message); return null; }));
-    return models.get(url);
-  };
   function attachModel(e, g) {
-    loadModel(e.model.url).then((src) => {
+    // 読み終わるまでの間だけ当たり判定の形が仮に見える。ready() でこれを待ってからシャッターを開ける
+    g.userData.modelReady = loadModel(e.model.url).then((src) => {
       if (!src || groups.get(e) !== g) return;             // 読めない / その間に獲得されて消えた
       const m = src.clone(true); m.scale.setScalar(e.model.scale);
       m.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
@@ -454,6 +458,11 @@ function createView(el, phys) {
   return {
     setButtons: (...a) => cab.setButtons(...a),
     // 機種切替時の後片付け。GPU資源(WebGLコンテキスト)は明示的に解放しないと溜まっていく
+    // 並んでいる景品の3Dモデルがすべて付くまで待つ（シャッターを開ける前に呼ぶ）。最長 timeout ミリ秒
+    ready(timeout = 20000) {
+      const waits = phys.prizes.filter((e) => e.alive && e.model).map((e) => ensure(e).userData.modelReady);
+      return Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, timeout))]);
+    },
     dispose() { ro.disconnect(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); },
     orbit, preset(name) { [goal.yaw, goal.pitch, goal.zoom] = PRESETS[name]; },
     // alpha: 補間係数。interp=false なら最新状態をそのまま表示
@@ -679,7 +688,7 @@ function bindUI(ctx, ui, wallet, input) {
   slider('ts', () => ui.timeScale, (v) => { ui.timeScale = v; }, (v) => '×' + v.toFixed(2));
   $('dbg').addEventListener('change', (e) => { ui.debug = e.target.checked; });
   $('interp').addEventListener('change', (e) => { ui.interp = e.target.checked; });
-  $('reset').addEventListener('click', () => shutter('景品補充中…', () => { ui.seed = (Math.random() * 1e6) | 0; ctx.phys.reset(ui.seed); }));
+  $('reset').addEventListener('click', () => shutter('景品補充中…', () => { ui.seed = (Math.random() * 1e6) | 0; ctx.phys.reset(ui.seed); return ctx.view.ready(); }));
   // ── お金: 投入はアニメーションだけ UI の責務。残高の増減は wallet（§3a）が決める
   const yen = (v) => '¥' + v.toLocaleString();
   let gets = 0;
@@ -728,10 +737,11 @@ function bindUI(ctx, ui, wallet, input) {
 
 // シャッター: 重い同期処理（settle や機種の組み直し）の前に必ず一度描画させてから実行する。
 //   requestAnimationFrame ×2 で「シャッターが画面に出た後」を保証する定石。
+//   work が Promise を返したら（3Dモデルの読み込み待ちなど）、終わるまでシャッターを閉じたままにする
 function shutter(msg, work) {
   const el = $('load'); el.textContent = msg; el.hidden = false;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    try { work(); el.hidden = true; } catch (err) { el.textContent = '失敗しました: ' + err.message; console.error(err); }
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    try { await work(); el.hidden = true; } catch (err) { el.textContent = '失敗しました: ' + err.message; console.error(err); }
   }));
 }
 
@@ -770,17 +780,20 @@ function shutter(msg, work) {
   ].map(([n, t, d, x]) => `<div class="layer"><h3><code>${n}</code>${t}</h3><p>${d}</p><p class="ex">${x}</p></div>`).join('');
 
   try {
+    preloadModels();                            // 景品の3Dモデルは WASM の準備と並行して読み始める
     await RAPIER.init();                        // base64 内蔵の .wasm をインスタンス化
-    const ui = { timeScale: 1, debug: false, interp: true, seed: 7, machine: 'big', arms: 2 };
+    const ui = { timeScale: 1, debug: false, interp: true, seed: 0, machine: 'big', arms: 2 };
     const input = createInput($('b1'), $('b2'));
     const wallet = createWallet();              // 財布は機種をまたいで持ち歩く
     const ctx = {};
     const { hud, sync } = bindUI(ctx, ui, wallet, input);
 
-    // 機種の組み立て: CFG 差し替え → 物理(＋裏で settle) → 制御 → ループ → 描画
-    function build(id) {
+    // 機種の組み立て: CFG 差し替え → 物理(＋裏で settle) → 制御 → ループ → 描画 → 3Dモデルが付くまで待つ
+    //   すべてシャッターの裏で済ませる。seed は毎回新しく引くので、種類・配置・重さ・掴む力は毎回変わる
+    async function build(id) {
       if (ctx.view) { ctx.view.dispose(); ctx.phys.world.free(); }   // WASM側のメモリも明示解放
       applyMachine(id, { claw: { fingers: ui.arms } }); ui.machine = id;   // アーム本数は機種をまたいで持ち越す
+      ui.seed = (Math.random() * 1e6) | 0;
       ctx.phys = createPhysics(RAPIER, ui.seed);
       ctx.ctrl = createClaw(ctx.phys, wallet);
       ctx.loop = createLoop(ctx.phys, ctx.ctrl, input);
@@ -789,6 +802,7 @@ function shutter(msg, work) {
       document.querySelectorAll('#machines button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === id));
       document.querySelectorAll('#arms button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.arms === ui.arms));
       sync();
+      await ctx.view.ready();
     }
     $('machines').innerHTML = Object.entries(MACHINES).map(([id, m]) =>
       `<button data-m="${id}" aria-pressed="false" title="${m.desc}">${m.name}</button>`).join('');
@@ -806,7 +820,7 @@ function shutter(msg, work) {
     addEventListener('keydown', (e) => { if (e.code === 'KeyA') ctx.view.orbit(-0.12, 0); if (e.code === 'KeyD') ctx.view.orbit(0.12, 0); });
 
     $('load').textContent = '開店準備中…';
-    build(ui.machine);                          // settle 済みの状態から見せる
+    await build(ui.machine);                    // settle 済み・3Dモデル付きの状態から見せる
     $('load').hidden = true;
     let last = performance.now(), fps = 60;
     const frame = (now) => {
