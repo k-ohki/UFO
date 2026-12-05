@@ -249,10 +249,18 @@ const CFG = {
     speedXZ: 0.45, speedY: 0.55,
     hubR: 0.1, hubHalfH: 0.06, pivotR: 0.085,
     fingers: 2, fingerR: 0.018, fingerDensity: 300,   // アームの本数。既定は2本、3本は整備パネルで選べる
-    // 本数ごとの指の作り。spread: 指の半幅 ÷ 指の長さ（0なら棒1本）、start: 1本目の向き[rad]
-    //   2本: 実機の2本爪と同じく左右(±x)に開く幅広のU字フレーム（平行な2本の棒＋先端の爪）
-    //   3本: 細い棒を120°おきに。1本目を手前(+z)に
-    arms: { 2: { spread: 0.3, start: 0 }, 3: { spread: 0, start: Math.PI / 2 } },
+    // 本数ごとの指の作り。start: 1本目の向き[rad]
+    //   2本(plate): 実機の2本爪。幅広の透明アクリル板が「横へ張り出す→下りる→内側へ折れる」くの字を描き、
+    //     先端に内向きの金属の爪（台形の板）が付く。寸法はすべて fingerPath の深さ L に対する比なので、
+    //     台ごとに fingerPath を大きくすればアームも相似に大きくなる
+    //       path: アームの折れ線 [外向き, 上向き]、width: 板の半幅、tip: 爪（長さ・根元/先の半幅・上向きの傾き[rad]・半厚）
+    //       gap: 閉じきったときの爪先と中心線の隙間。左右の爪が重ならないよう、閉じる角度の下限(ストッパー)をここから求める
+    //   3本: 細い棒(fingerPath のカプセル列)を120°おきに。1本目を手前(+z)に
+    arms: {
+      2: { start: 0, plate: { path: [[0, 0], [0.34, -0.24], [0.32, -0.74], [0.15, -0.97]], width: 0.1,
+        tip: { len: 0.3, base: 0.13, end: 0.07, tilt: 0.35, thick: 0.012 }, gap: 0.01 } },
+      3: { start: Math.PI / 2 },
+    },
     // 指の形状（指ローカル平面: u=外向き, v=上向き）。この折れ線がカプセル列になる
     fingerPath: [[0, 0], [0.05, -0.25], [-0.03, -0.34]],
     openAngle: 0.55, closeAngle: -0.45, limits: [-0.7, 0.85],
@@ -278,7 +286,7 @@ const MACHINES = {
       box: { hx: 1.5, hz: 1.6, h: 2.9, shelf: 0.62 },          // shelf: 奥の陳列棚の奥行き
       chute: { x0: -1.5, x1: -0.45, z0: 0.55, z1: 1.6, rim: 0.3 },
       claw: {
-        home: { x: -0.975, z: 1.075 }, topY: 2.4, minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
+        home: { x: -0.9, z: 1.075 }, topY: 2.4,       // x: 2本爪の肘が左のガラスに当たらない位置 minY: 1.1, speedXZ: 0.5, speedY: 0.6, ufo: true,
         hubR: 0.26, hubHalfH: 0.11, pivotR: 0.24, fingerR: 0.045, fingerDensity: 150,
         fingerPath: [[0, 0], [0.15, -0.75], [-0.09, -1.02]],   // 標準機の3倍
         motorStiffness: 450, motorDamping: 45, stopGap: 0.4,
@@ -306,7 +314,7 @@ const MACHINES = {
       box: { hx: 1.4, hz: 1.1, h: 2.6 },
       chute: { x0: -1.4, x1: -0.62, z0: 0.32, z1: 1.1, rim: 0.2 },
       claw: {
-        home: { x: -1.01, z: 0.71 }, topY: 2.15, minY: 0.84,
+        home: { x: -0.97, z: 0.71 }, topY: 2.15, minY: 0.84,
         hubR: 0.2, hubHalfH: 0.12, pivotR: 0.17, fingerR: 0.036, fingerDensity: 150,
         fingerPath: [[0, 0], [0.1, -0.5], [-0.06, -0.68]],    // 既定の2倍
         motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
@@ -571,30 +579,60 @@ function createPhysics(R, seed = 1) {
           { shape: 'cuboid', dims: [k.hubR * 0.55, k.hubR * 0.22, 0.012], at: [0, k.hubHalfH + k.hubR * 0.32, k.hubR * 1.08], rot: X(-0.35), color: '#f2d43a', deco: true },
           { shape: 'torus', dims: [k.hubR * 1.02, k.hubR * 0.1], at: [0, -k.hubHalfH * 0.4, 0], rot: X(Math.PI / 2), color: '#c9ced6', deco: true }] : [])],
       role: 'hub', cg: GROUPS.hub });
-    const fingers = [], style = k.arms[k.fingers] ?? { spread: 0, start: Math.PI / 2 };
-    const len = Math.max(...k.fingerPath.map(([, v]) => -v)), w = style.spread * len; // w: 指の半幅
+    const fingers = [], style = k.arms[k.fingers] ?? { start: Math.PI / 2 };
+    let minAngle = k.limits[0];   // 閉じる側の限界角。2本爪は爪どうしが重ならない角度に絞る
+    const L = Math.max(...k.fingerPath.map(([, v]) => -v));   // 指の深さ。plate の寸法の基準
+    const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
     for (let i = 0; i < k.fingers; i++) {
       const a = style.start + (i * 2 * Math.PI) / k.fingers;
       const out = { x: Math.cos(a), y: 0, z: Math.sin(a) };      // 外向き
-      const tangent = { x: -Math.sin(a), y: 0, z: Math.cos(a) }; // 回転軸
-      // 2D折れ線 → 3D カプセル列。カプセルはローカルY軸方向なので Y→線分方向 へ回す
-      //   幅があるときは回転軸方向に ±w ずらした2本の棒にし、先端どうしを爪(横棒)でつなぐ
-      const parts = [], seg3 = (p, q) => {
-        const seg = V.sub(q, p), mid = V.lerp(p, q, 0.5);
-        parts.push({ shape: 'capsule', dims: [V.len(seg) / 2, k.fingerR], at: [mid.x, mid.y, mid.z],
-          rot: Q.fromTo({ x: 0, y: 1, z: 0 }, V.norm(seg)), color: '#dfe3ea' });
-      };
-      const rail = (o) => k.fingerPath.map(([u, v]) => ({ x: out.x * u + tangent.x * o, y: v, z: out.z * u + tangent.z * o }));
-      const rails = w > 0 ? [rail(-w), rail(w)] : [rail(0)];
-      for (const pts of rails) for (let j = 0; j < pts.length - 1; j++) seg3(pts[j], pts[j + 1]);
-      if (w > 0) seg3(rails[0].at(-1), rails[1].at(-1));
+      const tangent = { x: -Math.sin(a), y: 0, z: Math.cos(a) }; // 回転軸（＝板の幅の向き）
+      const P = (u, v) => ({ x: out.x * u, y: v, z: out.z * u }); // 指の平面(外向き u, 上向き v) → 3D
+      const parts = [];
+      if (style.plate) {
+        // ── 2本爪: アクリル板の折れ線（区間ごとに薄い直方体）＋ 先端の金属の爪（台形の板＝凸包）──
+        const pl = style.plate, w = pl.width * L, pts = pl.path.map(([u, v]) => P(u * L, v * L));
+        for (let j = 0; j < pts.length - 1; j++) {
+          const seg = V.sub(pts[j + 1], pts[j]), mid = V.lerp(pts[j], pts[j + 1], 0.5), up = V.norm(seg);
+          parts.push({ shape: 'cuboid', dims: [k.fingerR * 0.7, V.len(seg) / 2 + k.fingerR * 0.7, w], at: [mid.x, mid.y, mid.z],
+            rot: Q.fromBasis(cross(up, tangent), up, tangent), color: '#e6f2ff', acrylic: true });
+        }
+        const t = pl.tip, end = pts.at(-1);
+        const d = V.add(V.scale(out, -Math.cos(t.tilt)), { x: 0, y: Math.sin(t.tilt), z: 0 });   // 爪の向き: 内側へ、少し上向き
+        const n = V.norm(cross(d, tangent)), th = t.thick * L, tipP = V.add(end, V.scale(d, t.len * L));
+        // 台形の4隅 × 上下の面 = 8点。三角形は外向きになるよう並べる（描画用。物理は点から凸包を作る）
+        const corner = (c, s, hw, h) => V.add(V.add(c, V.scale(tangent, s * hw * L)), V.scale(n, h * th));
+        const vs = [];
+        for (const h of [-1, 1]) vs.push(corner(end, -1, t.base, h), corner(end, 1, t.base, h), corner(tipP, 1, t.end, h), corner(tipP, -1, t.end, h));
+        const faces = [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6], [0, 4, 5], [0, 5, 1], [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0]];
+        const c = V.scale(vs.reduce((acc, v) => V.add(acc, v), { x: 0, y: 0, z: 0 }), 1 / 8);
+        const idx = faces.flatMap(([p, q, r]) => {          // 法線が中心から外を向かなければ裏返す
+          const nn = cross(V.sub(vs[q], vs[p]), V.sub(vs[r], vs[p])), o = V.sub(vs[p], c);
+          return nn.x * o.x + nn.y * o.y + nn.z * o.z >= 0 ? [p, q, r] : [p, r, q];
+        });
+        parts.push({ shape: 'hull', dims: vs.flatMap((v) => [v.x, v.y, v.z]), at: [0, 0, 0], idx, color: '#c9ced6' });
+        // ストッパー: 角度 θ 閉じたとき（θ<0）、爪の各頂点の中心からの距離 = pivotR + (u·cosθ − v·sinθ)。
+        //   これが gap を下回らない最小の θ を二分法で求め、関節の下限にする（実機の爪が当たって止まる位置）
+        const inward = (th) => Math.min(...vs.map((p) => { const u = p.x * out.x + p.z * out.z; return k.pivotR + u * Math.cos(th) - p.y * Math.sin(th); }));
+        let lo = k.limits[0], hi = 0;
+        if (inward(lo) < pl.gap * L) { for (let it = 0; it < 40; it++) { const m = (lo + hi) / 2; inward(m) < pl.gap * L ? (lo = m) : (hi = m); } lo = hi; }
+        minAngle = lo;
+      } else {
+        // ── 3本爪: 2D折れ線 → カプセル列。カプセルはローカルY軸方向なので Y→線分方向 へ回す ──
+        const pts = k.fingerPath.map(([u, v]) => P(u, v));
+        for (let j = 0; j < pts.length - 1; j++) {
+          const seg = V.sub(pts[j + 1], pts[j]), mid = V.lerp(pts[j], pts[j + 1], 0.5);
+          parts.push({ shape: 'capsule', dims: [V.len(seg) / 2, k.fingerR], at: [mid.x, mid.y, mid.z],
+            rot: Q.fromTo({ x: 0, y: 1, z: 0 }, V.norm(seg)), color: '#dfe3ea' });
+        }
+      }
       const anchor = { x: out.x * k.pivotR, y: -k.hubHalfH, z: out.z * k.pivotR };
       const hp = hub.body.translation();
       const f = spawn({ type: 'dynamic', pos: V.add(hp, anchor), parts, role: 'finger',
         density: k.fingerDensity, friction: CFG.play.friction, cg: GROUPS.finger });
       // 指ローカル座標の向き = ハブと同じ（回転させずに作った）ので、軸は両側で同じ tangent でよい
       const joint = world.createImpulseJoint(R.JointData.revolute(anchor, { x: 0, y: 0, z: 0 }, tangent), hub.body, f.body, true);
-      joint.setLimits(k.limits[0], k.limits[1]);
+      joint.setLimits(minAngle, k.limits[1]);
       // ForceBased: stiffness/damping/maxForce が質量に依らない実トルク[N·m]になる
       // （既定の AccelerationBased は質量で正規化されるため「力」の意味が薄れる）
       joint.configureMotorModel(R.MotorModel.ForceBased);
@@ -923,7 +961,8 @@ function createView(el, phys) {
   const hullGeo = (pts, idx) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
-    g.setIndex(idx); g.computeVertexNormals(); return g;
+    g.setIndex(idx);
+    const flat = g.toNonIndexed(); flat.computeVertexNormals(); return flat;   // 面ごとに法線を分けて角を立てる
   };
   // prizes/ の GLB: URL ごとに1回だけ読み、景品ごとに複製する。読めない環境(file:// 等)では当たり判定の仮表示のまま
   const gltfLoader = new GLTFLoader(), models = new Map();
@@ -942,9 +981,11 @@ function createView(el, phys) {
   }
   const mats = new Map();
   const mat = (p) => {
-    const key = p.color + (p.glass ? 'g' : '');
+    const key = p.color + (p.glass ? 'g' : '') + (p.acrylic ? 'a' : '');
     if (!mats.has(key)) mats.set(key, p.glass
       ? new THREE.MeshPhysicalMaterial({ color: p.color, transparent: true, opacity: 0.13, roughness: 0.05, depthWrite: false })
+      : p.acrylic   // 2本爪のアーム板: 実機と同じ半透明のアクリル
+      ? new THREE.MeshPhysicalMaterial({ color: p.color, transparent: true, opacity: 0.6, roughness: 0.12, clearcoat: 1, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({ color: p.color, roughness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.25 : 0.8, metalness: p.color === '#dfe3ea' || p.color === '#c9ced6' ? 0.6 : 0 }));
     return mats.get(key);
   };
