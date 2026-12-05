@@ -10,7 +10,8 @@
     "test:idle": "node test/idle-test.mjs",
     "serve": "pnpm dlx serve .",
     "prize:add": "node tools/prize-add.mjs",
-    "prize:check": "node tools/prize-check.mjs"
+    "prize:check": "node tools/prize-check.mjs",
+    "prize:sdf": "node tools/sdf-model.mjs"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

@@ -72,8 +72,14 @@ ONLY=shiba pnpm test:grab std 6     # その景品だけで把持テスト
 
 - 3Dモデル（GLB）は向き・大きさを揃えて軽量化し、当たり判定（凸包 or 球の組み合わせ）を自動で作ります
 - 3Dモデルなしで、LLM に形状の組み合わせ（`prize.json` の `parts`）を書かせるだけでも追加できます
+- ぬいぐるみは形の JSON から曲面の3Dモデルを生成できます（`pnpm prize:sdf`）
 - 追加した景品は両方の台の候補に入り、補充のたびにランダムで選ばれます（並ぶ個数は変わりません）
 
 ライブラリは CDN（jsdelivr）から読み込むため、`index.html` は依存なしで動きます。
 `node_modules` はテストと景品の取り込みツールにだけ使います。
 3Dモデルは `prizes/` から実行時に読むので、確認は `pnpm serve` で（`index.html` を直接開くと当たり判定の形で表示されます）。
+
+## クレジット
+
+景品の3Dモデルの出どころとライセンスは各 `prizes/<id>/prize.json` の `source` と [docs/prize-pipeline.md](docs/prize-pipeline.md) §8 にあります。
+CC-BY 4.0 の素材: きつね（Fox — Rigging & Animation: tomkranis / glTF conversion: @AsoboStudio, @scurest、[Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets)）。

@@ -1,0 +1,21 @@
+{
+  "id": "toycar",
+  "name": "トイカー",
+  "size": 0.3,
+  "color": "#087828",
+  "upright": false,
+  "exclude": "^Fabric$",
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "hull",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Khronos glTF-Sample-Assets: ToyCar (Guido Odendahl, Eric Chadwick)",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar",
+    "license": "CC0-1.0",
+    "file": "ToyCar.glb"
+  }
+}

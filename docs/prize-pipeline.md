@@ -15,7 +15,7 @@ ONLY=shiba pnpm test:grab std 6   # その景品だけを並べて掴みやす�
 | --- | --- |
 | 複雑な形状をそのまま使える | 見た目は **glTF 2.0 (.glb)** をそのまま描画する |
 | 物理を軽く安定に保つ | 当たり判定は既存と同じ「単純形状の組み合わせ」に**自動変換**する（見た目≠当たり判定。§2 の deco の考え方の延長） |
-| どの AI でも作れる | 入口は2つ。**A**: 形状プリミティブの JSON だけ（LLM で作れる）／**B**: GLB メッシュ（3D生成AI） |
+| どの AI でも作れる | 入口は3つ。**A**: 形状プリミティブの JSON だけ（LLM で作れる）／**B**: GLB メッシュ（3D生成AI・フリー素材）／**C**: ぬいぐるみの形の JSON → 曲面の GLB を生成（LLM で作れる、§4.1） |
 | 既存の設計を壊さない | 物理層(sim.js)は GLB を読まない。当たり判定の JSON だけを使うので Node のテストもそのまま動く |
 | `index.html` 単体でも動く | GLB を読めない環境（file:// で開いた等）では当たり判定の形を景品の色で描く |
 
@@ -54,7 +54,7 @@ docs/prize-prompt.md     生成AIへの依頼文の雛形
 }
 ```
 
-**A（プリミティブだけ）** は `model` の代わりに、既存カタログと同じ形式の `parts` を書く（例: `prizes/usagi/`）。
+**A（プリミティブだけ）** は `model` の代わりに、景品カタログと同じ形式の `parts` を書く。
 
 ```json
 "parts": [["ball", [0.11], [0, 0, 0]],
@@ -78,6 +78,7 @@ docs/prize-prompt.md     生成AIへの依頼文の雛形
 | `--collider` `--max-parts` | auto / 12 | |
 | `--tris` `--texture` | 8000 / 1024 | 三角形の上限、テクスチャの最大辺 |
 | `--color` `--machines std,big` `--upright false` `--density-scale 1.5` | | マニフェストへ |
+| `--exclude Fabric` | | 名前（正規表現）に合うノードを捨てる（下敷きの布・台座など） |
 
 処理の流れ:
 
@@ -90,6 +91,28 @@ docs/prize-prompt.md     生成AIへの依頼文の雛形
    - `auto`: 中身の体積 ÷ 凸包の体積 ≥ 0.8 なら hull、未満なら spheres
    - `manual`: 既存の collider.json を手で直したものとしてそのまま使う
 5. **プレビュー** `preview.png` と **検査**（下記）
+
+### 4.1 ぬいぐるみの生成 `pnpm prize:sdf <sdf.json> <out.glb>`
+
+球・楕円体・カプセル・丸い円錐を「なめらかな和」でつなぎ、縫い目のない曲面の GLB を作る（`tools/sdf-model.mjs`）。
+3D生成AIが無くても、LLM に形の JSON を書かせるだけで、プリミティブの組み合わせより自然なぬいぐるみが作れる。
+例は `prizes/shiba/sdf.json` ほか（形の JSON は景品フォルダに残しておくと作り直せる）。
+
+```sh
+pnpm prize:sdf prizes/shiba/sdf.json /tmp/shiba.glb
+pnpm prize:add /tmp/shiba.glb --id shiba --name しばいぬ --size 0.3 --license CC0-1.0
+```
+
+| 形 | 書き方 |
+| --- | --- |
+| 楕円体 | `{"shape":"ellipsoid","at":[x,y,z],"r":[rx,ry,rz],"rot":[ax,ay,az]}` |
+| 球 | `{"shape":"sphere","at":[x,y,z],"r":0.05}` |
+| カプセル | `{"shape":"capsule","a":[x,y,z],"b":[x,y,z],"r":0.02}`（腕・足・しっぽ） |
+| 丸い円錐 | `{"shape":"cone","at":[x,y,z],"r":0.03,"h":0.06,"r2":0.008}`（とがった耳・くちばし。+y 向き、rot で傾ける） |
+
+- 共通: `"color":"#rrggbb"`、`"k"`: 前の形とつなぐなめらかさ [m]（胴と頭なら 0.03〜0.04、目・鼻は 0 でくっきり）
+- 全体: `"res"`（格子の細かさ、既定 112）、`"sheen"`（布の毛羽の光の色）、`"blur"`（色の境目のぼかし [m]）
+- 座標は Y が上・+Z が正面。大きさは prize:add の `--size` で揃うので、だいたいでよい
 
 ## 5. 検査 `pnpm prize:check [id …]`
 
@@ -118,13 +141,20 @@ docs/prize-prompt.md     生成AIへの依頼文の雛形
 - 実在のキャラクター・ブランド品の写真や模型は著作権・商標の問題があるので使わない
 - 生成AIサービスの出力の権利は利用規約による（無料プランは CC BY 等の条件付きのことがある）。`source.license` に正しく書く
 
-## 8. サンプル
+## 8. 収録している景品
 
-| id | 入口 | 当たり判定 | 出どころ |
-| --- | --- | --- | --- |
-| `avocado` | B（GLB） | hull | Khronos glTF Sample Assets（CC0） |
-| `barramundi` | B（GLB） | spheres ×12 | Khronos glTF Sample Assets（CC0） |
-| `usagi` | A（JSON のみ） | 球2＋カプセル2 | Claude が手書き（CC0） |
+| id | 名前 | 入口 | 当たり判定 | 出どころ・ライセンス |
+| --- | --- | --- | --- | --- |
+| `shiba` `neko` `penguin` `kuma` | しばいぬ・ねこ・ペンギン・くま | C（sdf.json） | hull / spheres | Claude が生成（CC0） |
+| `boombox` | ラジカセ | B | hull | Khronos glTF Sample Assets: BoomBox（Microsoft、CC0） |
+| `toycar` | トイカー | B（`--exclude Fabric`） | hull | Khronos: ToyCar（Guido Odendahl, Eric Chadwick、CC0） |
+| `bottle` | 水筒 | B | hull | Khronos: WaterBottle（Microsoft、CC0） |
+| `teacup` | ティーカップ | B | hull | Khronos: DiffuseTransmissionTeacup（Polyhaven.com, Eric Chadwick、CC0） |
+| `fox` | きつね | B | spheres | Khronos: Fox（Model: PixelMannen CC0 / Rigging: tomkranis CC-BY 4.0 / glTF 変換: @AsoboStudio, @scurest CC-BY 4.0） |
+| `avocado` | アボカド | B | hull | Khronos: Avocado（Microsoft、CC0） |
+| `barramundi` | バラマンディ | B | spheres | Khronos: BarramundiFish（Microsoft、CC0） |
+
+Khronos のサンプルのうち、ロゴ（Khronos・3D Commerce・DGG の商標）が描かれているもの（腕時計・サングラス）は使わない。
 
 ## 9. 今後の候補
 

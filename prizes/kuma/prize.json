@@ -1,0 +1,19 @@
+{
+  "id": "kuma",
+  "name": "くま",
+  "size": 0.32,
+  "color": "#ffffff",
+  "upright": true,
+  "model": "model.glb",
+  "up": "+y",
+  "front": "+z",
+  "collider": {
+    "mode": "auto",
+    "maxParts": 12
+  },
+  "source": {
+    "generator": "Claude（tools/sdf-model.mjs で生成、形は prizes/kuma/sdf.json）",
+    "license": "CC0-1.0",
+    "file": "kuma.glb"
+  }
+}
