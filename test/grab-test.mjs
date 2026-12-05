@@ -1,11 +1,14 @@
 // ヘッドレス把持テスト: 一番高い位置の景品の真上へ①②を押す時間を計算して「正確に狙った」1プレイを
 // seed ごとに再現し、持ち上がったか・獲得できたかを集計する。物理パラメータ調整の回帰テスト用。
 //   使い方: node test/grab-test.mjs [機種=big] [試行数=8] [掴む力] [保持率] [アーム本数=2]
+//   ONLY=<景品id> を付けると prizes/ のその景品だけを3個並べて測る（新しい景品の掴みやすさ確認）
 import { loadSim } from './load-sim.mjs';
 
 const { RAPIER, CFG, applyMachine, createPhysics, createWallet, createClaw, createLoop } = await loadSim();
 const [machine = 'big', triesArg = '8', gripArg, holdArg, armsArg] = process.argv.slice(2);
 applyMachine(machine, armsArg ? { claw: { fingers: +armsArg } } : {});
+const only = process.env.ONLY;
+if (only) { CFG.lineup = [{ kind: only, n: 3, scale: CFG.prizeScale }]; delete CFG.prize.pick; }
 if (gripArg) CFG.play.grip = +gripArg;
 if (holdArg) CFG.play.hold = +holdArg;
 

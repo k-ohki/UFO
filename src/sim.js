@@ -3,6 +3,9 @@
 //   単位系: 長さ m / 質量 kg / 時間 s / 角度 rad。Rapier は SI 単位系を前提に
 //   許容誤差（スリープ閾値・接触余裕）が決まっているため、現実寸法に近いほど安定する。
 // ════════════════════════════════════════════════════════════════════
+// 別AIで作って prizes/ に置いた景品（build.mjs / test が tools/prize-pack.mjs で埋め込む）。無ければ空
+const PACK = typeof PRIZE_PACK === 'undefined' ? [] : PRIZE_PACK;
+
 const CFG = {
   gravity: -9.81,
   dt: 1 / 120,              // 物理の固定刻み。描画fpsと独立させる（§4）
@@ -32,6 +35,7 @@ const CFG = {
   money: { budget: 1000, price: 100 },   // 予算と1プレイの料金（円）
   play: { grip: 1.6, gripMax: 4, hold: 0.6, friction: 0.9 }, // UIで変更する値（grip=最大トルク N·m）
   prize: { density: 60, restitution: 0.05, settle: 8 },       // settle: 開店前に裏で落ち着かせる秒数
+  prizeScale: 1,            // prizes/ の景品をこの台で何倍にするか（台の大きさに合わせる）
   // 景品リスト: kind=§2のカタログ名, n=個数, scale=倍率, color=色替え, density=上書き
   lineup: ['くま', 'メンダコ', 'ボール', 'ペンギン', 'カプセル', 'ドーナツ', '箱', 'ひよこ', 'だんご', 'ねこ', 'ドリンク', 'お菓子', 'フィギュア'].map((kind) => ({ kind, n: 2 })),
   theme: { body: '#e9407a', title: 'CLAW LAB', sub: 'メンダコ 入荷しました' },
@@ -54,7 +58,7 @@ const MACHINES = {
       },
       // 軟体は指が沈み込んで抱え込めるので保持率は低め。トルクは 質量∝長さ³ × 腕の長さ で増やす
       play: { grip: 20, gripMax: 40, hold: 0.6, friction: 0.9 },
-      prize: { density: 12, pick: 5 }, layout: 'pile', pileLayers: 2,
+      prize: { density: 12, pick: 5 }, layout: 'pile', pileLayers: 2, prizeScale: 3,
       pit: { r: 0.085, layers: 1, density: 40, colors: ['#f49ac1', '#f7c3d6', '#eef2f8'] },
       lineup: [
         // face: 1匹ずつの顔の個性（省略した値はカタログの既定値）
@@ -81,7 +85,7 @@ const MACHINES = {
         motorStiffness: 240, motorDamping: 24, stopGap: 0.4,
       },
       play: { grip: 8, gripMax: 16, hold: 0.6, friction: 0.9 },
-      prize: { density: 20 },
+      prize: { density: 20 }, prizeScale: 2,
       lineup: BASE_CFG.lineup.map((l) => ({ ...l, n: 1, scale: 2 })),
     },
   },
@@ -95,6 +99,12 @@ function deepMerge(dst, src) {
 function applyMachine(id, over = {}) {
   for (const k of Object.keys(CFG)) delete CFG[k];
   deepMerge(deepMerge(Object.assign(CFG, structuredClone(BASE_CFG)), MACHINES[id].cfg), over);  // CFG の参照は不変のまま中身だけ差し替え
+  // prizes/ の景品を候補に混ぜる。並ぶ個数(pick)は据え置きで、補充のたびに顔ぶれがランダムに変わる
+  const extra = PACK.filter((p) => !p.machines || p.machines.includes(id));
+  if (extra.length) {
+    CFG.prize.pick ??= CFG.lineup.reduce((s, l) => s + l.n, 0);
+    CFG.lineup.push(...extra.map((p) => ({ kind: p.id, n: 1, scale: CFG.prizeScale })));
+  }
 }
 
 // 衝突グループ: 32bit = 上位16bit「自分の所属」| 下位16bit「衝突相手のマスク」
@@ -227,17 +237,18 @@ function createPhysics(R, seed = 1) {
     const desc = p.shape === 'ball' ? R.ColliderDesc.ball(d[0])
       : p.shape === 'capsule' ? R.ColliderDesc.capsule(d[0], d[1])
       : p.shape === 'cylinder' ? R.ColliderDesc.cylinder(d[0], d[1])
+      : p.shape === 'hull' ? R.ColliderDesc.convexHull(new Float32Array(d))   // dims = 頂点 [x,y,z,…]。Rapier が凸包を作る
       : R.ColliderDesc.cuboid(d[0], d[1], d[2]);
     const at = p.at || [0, 0, 0];
     return desc.setTranslation(at[0], at[1], at[2]).setRotation(p.rot || Q.id());
   }
 
   // body種別 × Part配列 → 剛体1つ（＋複合コライダー）
-  function spawn({ type, pos, rot, parts, role, density = 1, friction = 0.7, restitution = 0, cg }) {
+  function spawn({ type, pos, rot, parts, role, density = 1, friction = 0.7, restitution = 0, cg, damping = 0 }) {
     const bd = (type === 'fixed' ? R.RigidBodyDesc.fixed()
       : type === 'kinematic' ? R.RigidBodyDesc.kinematicPositionBased()
       : R.RigidBodyDesc.dynamic())
-      .setTranslation(pos.x, pos.y, pos.z).setRotation(rot || Q.id());
+      .setTranslation(pos.x, pos.y, pos.z).setRotation(rot || Q.id()).setAngularDamping(damping);
     const body = world.createRigidBody(bd);
     for (const p of parts) {
       if (p.deco) continue; // 見た目専用パーツ（目・ヒレ等）はコライダーを作らない
@@ -420,6 +431,8 @@ function createPhysics(R, seed = 1) {
       ['cuboid', [0.07, 0.03, 0.002], [0, 0, 0.043], { deco: true, color: '#e8312f' }]] },
     // フィギュア箱: ただの直方体に、絵文字を描いたテクスチャを貼っただけの手抜き景品（emoji は View が解釈）
     { name: 'フィギュア', color: '#7b5cff', parts: [['cuboid', [0.085, 0.12, 0.06], [0, 0, 0], { emoji: '🤖' }]] },
+    // prizes/ から来た景品。parts は当たり判定（GLB があれば仮表示も兼ねる）、model は View が読む GLB
+    ...PACK,
   ];
   // カタログの寸法を scale 倍する（球・カプセル・箱…すべて長さの次元なので一律に掛けられる）
   const scaled = (parts, k) => parts.map(([shape, dims, at, o = {}]) => [shape, dims.map((d) => d * k), at.map((a) => a * k), o]);
@@ -443,19 +456,25 @@ function createPhysics(R, seed = 1) {
       for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; } // シャッフル
     }
     list.forEach((l, i) => {
-      const t = CATALOG.find((p) => p.name === l.kind), k = l.scale ?? 1, r = 0.15 * k; // r: おおよその半径
+      const t = CATALOG.find((p) => (p.id ?? p.name) === l.kind), k = l.scale ?? 1, r = 0.15 * k; // r: おおよその半径
       // pile(既定): 取り出し口の右側〜奥にランダム、段ごとに高さをずらして落とし、積み重なるに任せる
       const sl = slots?.[i % slots.length];
       const pos = sl ? { x: sl.x + (rng() - 0.5) * 0.04, y: y0 + 0.12 * k + 0.02, z: sl.z + (rng() - 0.5) * 0.04 }
         : { x: c.x1 + r + 0.15 + rng() * (hx - c.x1 - 2 * r - 0.15), y: y0 + r + 0.05 + (i % (CFG.pileLayers ?? 5)) * 2.2 * r, z: zb + r + rng() * (dz - 2 * r) };
       // upright: 店員が"顔を前に向けて"並べる景品（向きだけ乱数、傾きは小さく）
-      const rot = l.upright ? Q.axisAngle(V.norm({ x: (rng() - 0.5) * 0.3, y: 1, z: (rng() - 0.5) * 0.3 }), (rng() - 0.5) * 1.6)
+      const rot = (l.upright ?? t.upright) ? Q.axisAngle(V.norm({ x: (rng() - 0.5) * 0.3, y: 1, z: (rng() - 0.5) * 0.3 }), (rng() - 0.5) * 1.6)
         : Q.axisAngle(V.norm({ x: rng() - 0.5, y: rng() - 0.5, z: rng() - 0.5 }), rng() * Math.PI);
       if (t.soft) { const e = spawnSoft({ pos, yaw: (rng() - 0.5) * 1.6, k, l, t }); e.name = l.name ?? t.name; out.push(e); return; }
-      const e = spawn({ type: 'dynamic', pos, rot, role: 'prize', density: l.density ?? CFG.prize.density,
+      const e = spawn({ type: 'dynamic', pos, rot, role: 'prize', density: l.density ?? CFG.prize.density * (t.densityScale ?? 1),
         friction: CFG.play.friction, restitution: CFG.prize.restitution, cg: GROUPS.prize,
+        damping: t.model || t.id ? 2 : 0,   // prizes/ の景品は細長い・底が丸いものが多く、揺れが収まらず眠れないので回転を減衰
         parts: scaled(t.parts, k).map(([shape, dims, at, o]) => ({ shape, dims, at, color: l.color ?? t.color, ...o })) });
       e.name = l.name ?? t.name; out.push(e);
+      // prizes/ の景品は形によって体積が極端に小さくなる（薄い魚など）。軽すぎると軟体の上で揺れが増幅して
+      //   止まらないので、外接立方体の15%ぶんの質量を下限にする（中身の詰まったぬいぐるみ程度）
+      if (t.size) { const min = CFG.prize.density * (t.densityScale ?? 1) * (t.size * k) ** 3 * 0.15;
+        if (e.body.mass() < min) e.body.setAdditionalMass(min - e.body.mass(), false); }
+      if (t.model) e.model = { url: t.model, scale: k };   // 見た目の差し替えは View の仕事（物理はここまで）
     });
     return out;
   }
@@ -493,6 +512,11 @@ function createPhysics(R, seed = 1) {
         for (const p of prizes) if (p.alive) { snapshot(p); if (p.curr.p.y < 0) despawn(p); }
         if (i > 120 && prizes.every((p) => !p.alive || asleep(p))) break;
       }
+    }
+    // 時間内に眠れなかった剛体でも、ほぼ止まっていれば店員が手で押さえて眠らせる（アームが触れれば起きる）。
+    //   細長い・底が丸い景品がガラスや軟体に寄りかかって微振動し続け、待機中も物理コストがかかるのを防ぐ
+    for (const p of prizes) if (p.alive && !p.soft && !p.body.isSleeping()) {
+      const v = p.body.linvel(); if (Math.hypot(v.x, v.y, v.z) < 0.02) p.body.sleep();
     }
     for (const e of entities) if (e.alive) { snapshot(e); e.prev = e.curr; }  // 補間の始点もリセット
   }

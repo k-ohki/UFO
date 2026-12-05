@@ -8,10 +8,17 @@
     "test": "node test/idle-test.mjs big && node test/grab-test.mjs big 4",
     "test:grab": "node test/grab-test.mjs",
     "test:idle": "node test/idle-test.mjs",
-    "serve": "pnpm dlx serve ."
+    "serve": "pnpm dlx serve .",
+    "prize:add": "node tools/prize-add.mjs",
+    "prize:check": "node tools/prize-check.mjs"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6",
     "three": "0.170.0"
   }
 }
